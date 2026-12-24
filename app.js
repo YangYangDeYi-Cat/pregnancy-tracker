@@ -85,7 +85,7 @@
   }
   function findVisit(id) { return S.data.visits.filter(function (v) { return v.id === id; })[0] || null; }
   /* 产检类型，只用于在列表里标注这一次是什么检查 */
-  var VISIT_KINDS = ['常规产检', '建档与首次检查', 'NT 检查', '早期唐氏筛查', '唐氏筛查', '无创 DNA', '大排畸', '糖耐量试验', '孕晚期超声', 'B 族链球菌筛查', '其他'];
+  var VISIT_KINDS = ['常规产检', '建档与首次检查', 'NT 检查', '早期唐氏筛查', '唐氏筛查', '无创 DNA', '大排畸', '糖耐量试验', '普通超声', '心脏超声', '孕晚期超声', 'B 族链球菌筛查', '其他'];
   function splitItems(s) {
     return String(s || '').split(/[、，,；;/\s]+/).map(function (x) { return x.trim(); }).filter(function (x) { return x; });
   }
