@@ -10,11 +10,10 @@
     });
   }
 
-  var LS = { vault: 'pt.vault', cfg: 'pt.cfg', pass: 'pt.pass', share: 'pt.share' };
+  var LS = { vault: 'pt.vault', cfg: 'pt.cfg', pass: 'pt.pass' };
   var API = 'https://api.gitcode.com/api/v5';
   var DATA_PATH = 'data/vault.json';
   var PHOTO_DIR = 'data/photos/';
-  var SHARE_DEFAULT = { ga: true, curve: true, next: true, count: false };
 
   var S = {
     data: null, key: null, salt: null, pass: '', cfg: {}, demo: false,
@@ -96,7 +95,7 @@
   function parseRoute() {
     var h = (location.hash || '#home').slice(1).split('/');
     var name = h[0] || 'home';
-    if (['home', 'visits', 'visit', 'weights', 'plan', 'share', 'settings'].indexOf(name) < 0) name = 'home';
+    if (['home', 'visits', 'visit', 'weights', 'plan', 'settings'].indexOf(name) < 0) name = 'home';
     if (name !== 'visit') { S.edit = null; S.editId = null; S.isNew = false; }
     route.name = name; route.id = h[1] ? decodeURIComponent(h[1]) : null;
     render();
@@ -104,13 +103,13 @@
 
   function render() {
     if (!S.data) return;
-    var titles = { home: '产检记录', visits: '产检记录', visit: S.isNew ? '新增产检' : '产检详情', weights: '体重变化', plan: '产检安排', share: '分享给家人', settings: '我的' };
+    var titles = { home: '产检记录', visits: '产检记录', visit: S.isNew ? '新增产检' : '产检详情', weights: '体重变化', plan: '产检安排', settings: '我的' };
     $('#page-title').textContent = titles[route.name] || '产检记录';
     $$('#tabbar button').forEach(function (b) {
       var g = b.getAttribute('data-go');
       b.classList.toggle('on', g === route.name || (route.name === 'visit' && g === 'visits'));
     });
-    var fn = { home: renderHome, visits: renderVisits, visit: renderVisit, weights: renderWeights, plan: renderPlan, share: renderShare, settings: renderSettings }[route.name];
+    var fn = { home: renderHome, visits: renderVisits, visit: renderVisit, weights: renderWeights, plan: renderPlan, settings: renderSettings }[route.name];
     $('#main').innerHTML = fn ? fn() : renderHome();
     setSync(S.sync, S.syncMsg);
     afterRender();
@@ -346,57 +345,6 @@
       }).join('') + '</section>';
   }
 
-  function renderShare() {
-    var o = shareOpts();
-    return '<section class="card"><h2>选择给家人看的内容</h2>' +
-      '<label class="check"><input type="checkbox" data-share="ga"' + (o.ga ? ' checked' : '') + '>孕周和预产期</label>' +
-      '<label class="check"><input type="checkbox" data-share="next"' + (o.next ? ' checked' : '') + '>下次产检时间</label>' +
-      '<label class="check"><input type="checkbox" data-share="curve"' + (o.curve ? ' checked' : '') + '>体重变化曲线</label>' +
-      '<label class="check"><input type="checkbox" data-share="count"' + (o.count ? ' checked' : '') + '>产检次数</label>' +
-      '<div class="actions"><button data-act="share-gen">生成分享图</button></div>' +
-      '<p class="hint">图片里不包含医院、医生、检查结果和备注。生成后长按图片保存，再发给家人。</p></section>' +
-      '<section class="card share-preview" id="share-preview" hidden><img id="share-img" alt="分享图"><p class="hint" id="share-tip"></p></section>';
-  }
-
-  function renderSettings() {
-    var p = profile(), c = S.cfg;
-    function v(x) { return esc(x == null ? '' : x); }
-    var bmi = Number(p.preWeightKg) > 0 && Number(p.heightCm) > 0 ? PT.gainTable(PT.calcBmi(p.preWeightKg, p.heightCm)) : null;
-    return '<section class="card"><h2>我的档案</h2><form data-form="profile">' +
-      '<div class="row"><div class="field"><label>预产期</label><input type="date" name="edd" value="' + v(p.edd) + '"></div>' +
-      '<div class="field"><label>末次月经</label><input type="date" name="lmp" value="' + v(p.lmp) + '"></div></div>' +
-      '<p class="hint" style="margin:0 0 12px">两个日期填一个即可，另一个会自动换算。</p>' +
-      '<div class="row"><div class="field"><label>身高（cm）</label><input type="number" name="heightCm" inputmode="decimal" value="' + v(p.heightCm) + '"></div>' +
-      '<div class="field"><label>孕前体重（kg）</label><input type="number" name="preWeightKg" step="0.1" inputmode="decimal" value="' + v(p.preWeightKg) + '"></div></div>' +
-      '<div class="field"><label>建议增重范围（kg）<span class="muted">' + (bmi ? '留空则按孕前体重指数（' + bmi.label + '）自动取 ' + bmi.total[0] + '～' + bmi.total[1] : '留空则自动计算') + '</span></label>' +
-      '<div class="row"><input type="number" name="gainLow" step="0.1" inputmode="decimal" placeholder="下限" value="' + v(p.gainLow) + '">' +
-      '<input type="number" name="gainHigh" step="0.1" inputmode="decimal" placeholder="上限" value="' + v(p.gainHigh) + '"></div></div>' +
-      '<div class="row"><div class="field"><label>医院</label><input name="hospital" list="hospitals" value="' + v(p.hospital) + '"></div>' +
-      '<div class="field"><label>医生</label><input name="doctor" value="' + v(p.doctor) + '"></div></div>' +
-      '<datalist id="hospitals"><option value="北京海淀妇幼"></datalist>' +
-      (isOwner() ? '<div class="actions"><button type="submit">保存档案</button></div>' : '') +
-      '</form><p class="hint">增重范围参考《妊娠期妇女体重增长推荐值标准》，具体以医生建议为准。</p></section>' +
-      (isOwner() ? '<section class="card"><h2>同步到 GitHub（家人查看用）</h2><form data-form="syncgh">' +
-      '<div class="row"><div class="field"><label>用户名</label><input name="owner" autocomplete="off" autocapitalize="off" placeholder="YangYangDeYi-Cat" value="' + v(gh().owner) + '"></div>' +
-      '<div class="field"><label>仓库名</label><input name="repo" autocomplete="off" autocapitalize="off" placeholder="pregnancy-tracker" value="' + v(gh().repo) + '"></div></div>' +
-      '<div class="field"><label>访问令牌</label><input name="token" type="password" autocomplete="off" value="' + v(gh().token) + '"></div>' +
-      '<div class="actions"><button type="submit">保存并同步</button></div></form>' +
-      '<p class="hint">同步后，加密过的记录会放到网页所在的公开仓库里，家人打开网址、输入密码就能查看。仓库里只有密文，没有密码就解不开，所以密码要足够长、不容易被猜到。令牌只保存在这台设备的浏览器里。</p></section>' +
-      '<section class="card"><h2>备份到 GitCode 仓库（可选）</h2><form data-form="sync">' +
-      '<div class="row"><div class="field"><label>用户名</label><input name="owner" autocomplete="off" autocapitalize="off" value="' + v(c.owner) + '"></div>' +
-      '<div class="field"><label>仓库名</label><input name="repo" autocomplete="off" autocapitalize="off" value="' + v(c.repo) + '"></div></div>' +
-      '<div class="field"><label>分支</label><input name="branch" autocomplete="off" autocapitalize="off" placeholder="master" value="' + v(c.branch) + '"></div>' +
-      '<div class="field"><label>访问令牌</label><input name="token" type="password" autocomplete="off" value="' + v(c.token) + '"></div>' +
-      '<div class="actions"><button type="submit">保存并同步</button><button type="button" class="plain" data-act="pull">拉取最新</button></div></form>' +
-      '<p class="hint">填写后，每次同步时会另外备份一份到这个私密仓库。令牌只保存在这台设备的浏览器里，不要发给别人。</p></section>' +
-      '<section class="card"><h2>数据</h2><div class="actions"><button class="plain" data-act="export">导出备份</button><button class="plain" data-act="import">导入文件</button></div>' +
-      '<div class="actions"><button class="plain" data-act="passwd">修改密码</button></div>' +
-      '<p class="hint">导出的备份不加密，请只保存在自己的设备里。</p></section>' : '') +
-      '<section class="card"><h2>关于这个网页</h2><p class="hint" style="margin:0">网页只用于查看，不能在这里修改。需要补充或更正记录，请把报告发给整理记录的人。</p></section>' +
-      '<section class="card"><h2>说明</h2><p class="hint" style="margin:0">参考范围按常见标准设置，不同医院的检验单可能不同，以医生判断为准。本页面只做记录和提示，不能替代医生的诊断。</p></section>' +
-      (S.demo ? '<section class="card"><p class="hint" style="margin:0">当前显示的是示例数据，用于预览页面效果。</p></section>' : '');
-  }
-
   function afterRender() {
     var dpr = window.devicePixelRatio || 1;
     $$('canvas[data-chart]').forEach(function (c) {
@@ -413,7 +361,6 @@
       $$('#main [data-act="item-del"], #main [data-act="photo-add"], #main .chip').forEach(function (el) { el.remove(); });
     }
     if (route.name === 'visit') loadPhotos();
-    if (S.demo && route.name === 'share') genShare(); // 示例模式下自动生成，方便预览
   }
 
   /* ---------- 体重曲线 ---------- */
@@ -686,59 +633,6 @@
     }
   }
 
-  /* ---------- 分享图 ---------- */
-
-  function shareOpts() {
-    try { return Object.assign({}, SHARE_DEFAULT, JSON.parse(localStorage.getItem(LS.share) || '{}')); }
-    catch (e) { return Object.assign({}, SHARE_DEFAULT); }
-  }
-
-  function genShare() {
-    var o = {};
-    $$('#main [data-share]').forEach(function (c) { o[c.getAttribute('data-share')] = c.checked; });
-    localStorage.setItem(LS.share, JSON.stringify(o));
-    var p = profile(), today = PT.today(), ga = gaToday();
-    var W = 750, pad = 40, k = 2, y = 0;
-    var H = 190 + (o.next && PT.nextVisit(S.data) ? 70 : 0) + (o.count ? 50 : 0) + (o.curve ? 330 : 0) + 70;
-    var c = $('#share-canvas') || document.createElement('canvas');
-    c.id = 'share-canvas';
-    var ctx = c.getContext('2d');
-    c.width = W; c.height = H;
-    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#f4e6ec'; ctx.fillRect(0, 0, W, 8);
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = '#c94f7c'; ctx.font = (15 * k) + 'px sans-serif'; ctx.textAlign = 'left';
-    ctx.fillText('产检记录', pad, 36);
-    ctx.fillStyle = '#1f2430'; ctx.font = 'bold ' + (26 * k) + 'px sans-serif';
-    ctx.fillText(o.ga && ga ? PT.gaLabel(ga) : '孕期记录', pad, 98);
-    ctx.fillStyle = '#737a87'; ctx.font = (14 * k) + 'px sans-serif';
-    if (o.ga && p.edd) ctx.fillText('距预产期 ' + PT.diffDays(today, p.edd) + ' 天 · 预产期 ' + p.edd, pad, 134);
-    y = 164;
-    ctx.strokeStyle = '#e6e8ec'; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
-    y += 40;
-    ctx.fillStyle = '#1f2430';
-    var nv = PT.nextVisit(S.data);
-    if (o.next && nv) {
-      var d = PT.diffDays(today, nv.nextDate);
-      ctx.fillText('下次产检：' + nv.nextDate + (d >= 0 ? '（' + (d === 0 ? '今天' : '还有 ' + d + ' 天') + '）' : ''), pad, y);
-      y += 50;
-    }
-    if (o.count) { ctx.fillText('已做产检 ' + S.data.visits.length + ' 次', pad, y); y += 50; }
-    if (o.curve) {
-      ctx.fillText('体重变化', pad, y); y += 14;
-      var cc = document.createElement('canvas');
-      drawWeightChart(cc, { w: W - pad * 2, h: 280, k: k });
-      ctx.drawImage(cc, pad, y);
-      y += 300;
-    }
-    ctx.fillStyle = '#a2a8b3'; ctx.font = (12 * k) + 'px sans-serif';
-    ctx.fillText('生成于 ' + today, pad, H - 24);
-    $('#share-preview').hidden = false;
-    $('#share-img').src = c.toDataURL('image/png');
-    $('#share-tip').textContent = '手机上长按图片保存或发送；电脑上可右键另存为。';
-  }
-
   /* ---------- 事件 ---------- */
 
   document.addEventListener('click', function (e) {
@@ -777,7 +671,6 @@
       S.data.weights = S.data.weights.filter(function (w) { return w.date !== date; });
       persist().then(render);
     }
-    else if (act === 'share-gen') { genShare(); }
     else if (act === 'export') { exportPlain(); }
     else if (act === 'import') { $('#import-input').click(); }
     else if (act === 'passwd') { changePassword(); }
