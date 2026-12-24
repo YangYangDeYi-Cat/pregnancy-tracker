@@ -911,6 +911,7 @@
         S.key = await PT.deriveKey(p1, S.salt);
         S.pass = p1;
         S.data = PT.emptyData();
+        sessionStorage.setItem(LS.pass, p1);
         S.cfg.role = 'owner'; saveCfg();
         await persist();
         enter();
