@@ -234,12 +234,17 @@
       };
       if (i.note) out.note = i.note;
       if (i.group) out.group = i.group; // 检查分组，例如“糖耐量试验”“血常规”
+      if (i.okValues) out.okValues = i.okValues; // 文字结果的正常值，例如阴性项目写 ['-']
       return out;
     });
   }
 
-  /** 'low' 低于参考，'high' 高于参考，'ok' 在范围内，'' 没有可判断的数值 */
+  /** 'low' 低于参考，'high' 高于参考，'ok' 在范围内，'' 没有可判断的结果。
+   *  文字结果（例如尿常规的“-”、B 超的“V”）按 okValues 判断：在其中是 'ok'，不在其中是 'high'（异常）。 */
   function itemFlag(item) {
+    if (item && Array.isArray(item.okValues) && item.okValues.length && item.value !== '' && item.value != null) {
+      return item.okValues.indexOf(String(item.value).trim()) >= 0 ? 'ok' : 'high';
+    }
     if (!item || item.value === '' || item.value == null || !isFinite(Number(item.value))) return '';
     var v = Number(item.value), lo = Number(item.low), hi = Number(item.high);
     var hasLow = item.low !== '' && item.low != null && isFinite(lo);
