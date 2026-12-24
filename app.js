@@ -195,7 +195,8 @@
 
   function itemRow(it, i) {
     var flag = PT.itemFlag(it);
-    var badge = flag ? '<span class="badge ' + flag + '">' + (flag === 'ok' ? '在范围内' : flag === 'low' ? '低于参考' : '高于参考') + '</span>' : '';
+    var text = Array.isArray(it.okValues) && it.okValues.length;
+    var badge = flag ? '<span class="badge ' + flag + '">' + (flag === 'ok' ? (text ? '正常' : '在范围内') : text ? '异常' : flag === 'low' ? '低于参考' : '高于参考') + '</span>' : '';
     function f(k) { return 'data-f="item.' + i + '.' + k + '"'; }
     /* 没有参考范围的项目不显示空白的参考输入框，只留一个“参考范围”的链接 */
     var hasRef = (it.low !== '' && it.low != null) || (it.high !== '' && it.high != null);
@@ -263,7 +264,7 @@
       '<div class="items" id="items">' + PT.groupItems(e.items).map(function (g, gi) {
         var flagged = g.items.filter(function (it) { return ['low', 'high'].indexOf(PT.itemFlag(it)) >= 0; }).length;
         return '<details class="grp"' + (gi === 0 ? ' open' : '') + '><summary>' + esc(g.name) +
-          '<span class="muted">' + g.items.length + ' 项' + (flagged ? ' · ' + flagged + ' 项超出参考范围' : '') + '</span></summary>' +
+          '<span class="muted">' + g.items.length + ' 项' + (flagged ? ' · ' + flagged + ' 项不在正常范围' : '') + '</span></summary>' +
           g.items.map(function (it) { return itemRow(it, e.items.indexOf(it)); }).join('') + '</details>';
       }).join('') + '</div>' +
       (isOwner() ? '<button type="button" class="plain" data-act="item-add" style="width:100%">+ 添加一项</button>' : '') + '</section>' +
