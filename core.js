@@ -133,12 +133,18 @@
     return out;
   }
 
-  /** 一次产检的名称：优先用检查类型，其次是第一个检查项目，都没有时叫“产检记录” */
+  /** 一次产检的名称：列出这次做的各项检查（按分组），例如“糖耐量试验、铁蛋白、尿常规”。
+  *  B 超那一组用检查类型代替（例如“大排畸”）；只有一组时直接用检查类型。 */
   function visitTitle(v) {
     if (!v) return '';
-    if (v.kind) return v.kind;
-    var first = (Array.isArray(v.items) ? v.items : []).filter(function (i) { return i && i.name; })[0];
-    return first ? first.name : '产检记录';
+    var names = groupItems(v.items).map(function (g) { return g.name; });
+    if (!names.length) return v.kind || '产检记录';
+    if (names.length === 1) return v.kind || names[0];
+    if (v.kind && names.indexOf(v.kind) < 0) {
+      var bi = names.indexOf('B 超');
+      if (bi >= 0) names[bi] = v.kind; else names.unshift(v.kind);
+    }
+    return names.join('、');
   }
 
   /* 按孕周排列的常见产检安排，只用于勾选提示，具体以医院安排为准。
