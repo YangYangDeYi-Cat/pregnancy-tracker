@@ -95,7 +95,8 @@
   function parseRoute() {
     var h = (location.hash || '#home').slice(1).split('/');
     var name = h[0] || 'home';
-    if (['home', 'visits', 'visit', 'weights', 'plan', 'settings'].indexOf(name) < 0) name = 'home';
+    if (name === 'plan') name = 'visits'; // “安排”已并入“产检”
+    if (['home', 'visits', 'visit', 'weights', 'settings'].indexOf(name) < 0) name = 'home';
     if (name !== 'visit') { S.edit = null; S.editId = null; S.isNew = false; }
     route.name = name; route.id = h[1] ? decodeURIComponent(h[1]) : null;
     render();
@@ -103,13 +104,13 @@
 
   function render() {
     if (!S.data) return;
-    var titles = { home: '产检记录', visits: '产检记录', visit: S.isNew ? '新增产检' : '产检详情', weights: '体重变化', plan: '产检安排', settings: '我的' };
+    var titles = { home: '产检记录', visits: '产检与安排', visit: S.isNew ? '新增产检' : '产检详情', weights: '体重变化', settings: '我的' };
     $('#page-title').textContent = titles[route.name] || '产检记录';
     $$('#tabbar button').forEach(function (b) {
       var g = b.getAttribute('data-go');
       b.classList.toggle('on', g === route.name || (route.name === 'visit' && g === 'visits'));
     });
-    var fn = { home: renderHome, visits: renderVisits, visit: renderVisit, weights: renderWeights, plan: renderPlan, settings: renderSettings }[route.name];
+    var fn = { home: renderHome, visits: renderVisits, visit: renderVisit, weights: renderWeights, settings: renderSettings }[route.name];
     $('#main').innerHTML = fn ? fn() : renderHome();
     setSync(S.sync, S.syncMsg);
     afterRender();
@@ -117,16 +118,48 @@
 
   function visitItem(v) {
     var p = profile(), ga = p.edd ? PT.gaOn(v.date, p.edd) : null;
-    var names = v.items.filter(function (i) { return i.name; }).map(function (i) {
-      var s = i.name + (i.value !== '' && i.value != null ? ' ' + i.value + (i.unit || '') : '');
-      if (i.note) s += '（' + (i.note.length > 24 ? i.note.slice(0, 24) + '…' : i.note) + '）';
-      return s;
+    var groups = PT.groupItems(v.items).map(function (g) { return g.name; });
+    return '<a class="list-item" href="#visit/' + encodeURIComponent(v.id) + '"><div class="t"><b>' + esc(PT.visitTitle(v)) + '</b>' +
+      (ga && ga.total >= 0 ? ' <span class="badge">' + PT.gaLabel(ga) + '</span>' : '') + '</div><div class="s">' + v.date +
+      (groups.length ? ' · ' + esc(groups.join('、')) : '') + '</div></a>';
+  }
+
+  /* 产检与安排：按时间列出每一次安排。已经做过的是按钮，点进去看这一次的结果；还没做的显示预计时间和项目 */
+  function renderVisits() {
+    var p = profile(), today = PT.today();
+    var plan = PT.planStatus(p, S.data.visits, today);
+    var matched = {}, rows = [];
+    plan.forEach(function (s) { if (s.visitId) matched[s.visitId] = true; });
+    var LABEL = { done: '已做', booked: '已预约', todo: '待做', missed: '记录里还没有', nodate: '无法推算日期' };
+    var CLASS = { done: 'ok', booked: 'ok', todo: '', missed: 'high', nodate: 'high' };
+    function gaText(date) { var g = date && p.edd ? PT.gaOn(date, p.edd) : null; return g && g.total >= 0 ? PT.gaLabel(g) : ''; }
+    plan.forEach(function (s) {
+      var date = s.status === 'done' ? s.matched : s.status === 'booked' ? s.booked : s.date;
+      rows.push({
+        date: date, sort: date || ('9999-' + String(100 + s.week)), ga: gaText(date) || ('孕 ' + s.week + ' 周 + 2 天'),
+        title: s.status === 'done' && s.visitKind ? s.visitKind : s.items,
+        sub: '',
+        estimated: s.status === 'todo' || s.status === 'missed', status: s.status, href: s.visitId ? '#visit/' + encodeURIComponent(s.visitId) : null, next: s.next
+      });
     });
-    return '<a class="list-item" href="#visit/' + encodeURIComponent(v.id) + '"><div class="t">' + v.date +
-      (v.kind ? ' <span class="badge ok">' + esc(v.kind) + '</span>' : '') +
-      (ga ? ' <span class="badge">' + PT.gaLabel(ga) + '</span>' : '') +
-      (v.source === 'screenshot' ? '<span class="badge">医院截图整理</span>' : '') + '</div><div class="s">' +
-      (names.length ? esc(names.slice(0, 4).join('、') + (names.length > 4 ? ' 等 ' + names.length + ' 项' : '')) : '未填写检查项目') + '</div></a>';
+    S.data.visits.forEach(function (v) {
+      if (matched[v.id]) return;
+      var groups = PT.groupItems(v.items).map(function (g) { return g.name; });
+      rows.push({ date: v.date, sort: v.date, ga: gaText(v.date), title: PT.visitTitle(v), sub: groups.join('、'), estimated: false, status: 'done', href: '#visit/' + encodeURIComponent(v.id), next: false });
+    });
+    rows.sort(function (a, b) { return a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0; });
+    var next = rows.filter(function (r) { return r.next; })[0];
+    var doneCount = rows.filter(function (r) { return r.status === 'done'; }).length;
+    return '<section class="card"><h2>产检与安排</h2>' +
+      (next ? '<div class="big">' + next.date + ' <span class="badge ok">' + next.ga + '</span></div><div class="muted">' + esc(next.title) + '</div>' : '<div class="muted">以后的安排请以医生预约为准。</div>') +
+      '<p class="hint" style="margin:10px 0 0">已做 ' + doneCount + ' 次。已经做过的可以点开查看结果；还没做的显示预计的时间和项目，这份安排整理自别人的产检记录，你的实际情况以医生预约为准。</p></section>' +
+      '<section class="card"><h2>全部</h2>' +
+      rows.map(function (r) {
+        var inner = '<div class="t"><b>' + esc(r.title) + '</b>' + (r.next ? ' <span class="badge ok">下一次</span>' : '') + '</div>' +
+          '<div class="s">' + (r.date || '日期未定') + (r.estimated && r.date ? '（预计）' : '') + ' · ' + esc(r.ga) +
+          ' <span class="badge ' + (CLASS[r.status] || '') + '">' + LABEL[r.status] + '</span>' + (r.sub ? '<br>' + esc(r.sub) : '') + '</div>';
+        return r.href ? '<a class="list-item" href="' + r.href + '">' + inner + '</a>' : '<div class="list-item">' + inner + '</div>';
+      }).join('') + '</section>';
   }
 
   function renderHome() {
@@ -160,13 +193,6 @@
       '<section class="card"><h2>体重变化<button class="link" data-go="weights" style="float:right">详情</button></h2><canvas data-chart="150" height="150"></canvas></section>' +
       '<section class="card"><h2>最近产检<button class="link" data-go="visits" style="float:right">全部</button></h2>' +
       (recent.length ? recent.map(visitItem).join('') : '<div class="muted">还没有产检记录。</div>') + '</section>';
-  }
-
-  function renderVisits() {
-    var list = S.data.visits.slice().reverse();
-    return '<section class="card" data-edit><button style="width:100%" data-act="visit-new">+ 新增产检记录</button></section>' +
-      '<section class="card"><h2>全部记录（' + list.length + ' 次）</h2>' +
-      (list.length ? list.map(visitItem).join('') : '<div class="muted">还没有产检记录。</div>') + '</section>';
   }
 
   function itemRow(it, i) {
@@ -235,8 +261,13 @@
       '<div class="row"><div class="field"><label>医院</label><input data-f="hospital" list="hospitals" value="' + esc(e.hospital || profile().hospital || '') + '"></div>' +
       '<div class="field"><label>医生</label><input data-f="doctor" value="' + esc(e.doctor) + '"></div></div>' +
       '<datalist id="hospitals"><option value="北京海淀妇幼"></datalist></section>' +
-      '<section class="card"><h2>检查项目<span class="muted">点标签可快速添加</span></h2><div id="chips-wrap">' + chipsHtml() + '</div>' +
-      '<div class="items" id="items">' + e.items.map(itemRow).join('') + '</div>' +
+      '<section class="card"><h2>检查项目</h2><div id="chips-wrap">' + (isOwner() ? chipsHtml() : '') + '</div>' +
+      '<div class="items" id="items">' + PT.groupItems(e.items).map(function (g, gi) {
+        var flagged = g.items.filter(function (it) { return ['low', 'high'].indexOf(PT.itemFlag(it)) >= 0; }).length;
+        return '<details class="grp"' + (gi === 0 ? ' open' : '') + '><summary>' + esc(g.name) +
+          '<span class="muted">' + g.items.length + ' 项' + (flagged ? ' · ' + flagged + ' 项超出参考范围' : '') + '</span></summary>' +
+          g.items.map(function (it) { return itemRow(it, e.items.indexOf(it)); }).join('') + '</details>';
+      }).join('') + '</div>' +
       (isOwner() ? '<button type="button" class="plain" data-act="item-add" style="width:100%">+ 添加一项</button>' : '') + '</section>' +
       '<section class="card"><h2>结果分析</h2><div class="field"><label>医生说明</label><textarea data-f="noteDoctor" placeholder="医生怎么说的">' + esc(e.noteDoctor) + '</textarea></div>' +
       '<div class="field"><label>我的理解和疑问</label><textarea data-f="noteSelf" placeholder="自己记的要点，复诊时想问的问题">' + esc(e.noteSelf) + '</textarea></div></section>' +
@@ -317,32 +348,6 @@
         ctx.fillText(s.date.slice(5), i === all.length - 1 && all.length > 8 ? x + bw : x + bw / 2, H - padB + 4 * k);
       }
     });
-  }
-
-  /* 产检安排：把按孕周排列的安排表和已有记录对照，标出已做、已预约、待做 */
-  function renderPlan() {
-    var today = PT.today();
-    var list = PT.planStatus(profile(), S.data.visits, today);
-    var LABEL = { done: '已做', booked: '已预约', todo: '待做', missed: '记录里还没有', nodate: '无法推算日期' };
-    var CLASS = { done: 'ok', booked: 'ok', todo: '', missed: 'high', nodate: 'high' };
-    var next = list.filter(function (s) { return s.next; })[0];
-    var doneCount = list.filter(function (s) { return s.status === 'done'; }).length;
-    return '<section class="card"><h2>产检安排</h2>' +
-      (next ? '<div class="big">' + next.date + ' <span class="badge ok">孕 ' + next.week + ' 周 + 2 天</span></div><div class="muted">' + esc(next.items) + '</div>' : '<div class="muted">以后的安排请以医生预约为准。</div>') +
-      '<p class="hint" style="margin:10px 0 0">已做 ' + doneCount + ' 次，共 ' + list.length + ' 次安排。日期按预产期或末次月经推算；这份安排整理自别人的产检记录，你的实际情况以医生预约为准。</p></section>' +
-      '<section class="card"><h2>全部安排</h2>' +
-      '<p class="hint" style="margin-top:0">已做的显示实际检查的日期和当天的孕周；还没有做的显示按预产期推算的时间。</p>' +
-      list.map(function (s) {
-        // 已做的：显示实际产检日期和当天的孕周；没做的：显示推算的日期和安排表里的孕周
-        var shownDate = s.status === 'done' ? s.matched : s.status === 'booked' ? s.booked : s.date;
-        var gaReal = (s.status === 'done' || s.status === 'booked') && profile().edd ? PT.gaOn(shownDate, profile().edd) : null;
-        var weekText = gaReal && gaReal.total >= 0 ? PT.gaLabel(gaReal) : '孕 ' + s.week + ' 周 + 2 天';
-        return '<div class="list-item"><div class="t">' + (shownDate || '日期未定') +
-          (s.status === 'done' || s.status === 'booked' ? '' : s.date ? ' <span class="muted">（预计）</span>' : '') +
-          ' <span class="badge">' + weekText + '</span>' +
-          '<span class="badge ' + (CLASS[s.status] || '') + '">' + LABEL[s.status] + (s.next ? ' · 下一次' : '') + '</span></div>' +
-          '<div class="s">' + esc(s.items) + '</div></div>';
-      }).join('') + '</section>';
   }
 
   /* “我的”：只读显示档案信息 */
