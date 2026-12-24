@@ -122,6 +122,25 @@
     '体重': { unit: 'kg' }
   };
 
+  /** 检查项目按分组归类，保持原有顺序；没有分组的项目归入“其他” */
+  function groupItems(items) {
+    var out = [], index = {};
+    (Array.isArray(items) ? items : []).forEach(function (it) {
+      var g = it && it.group ? it.group : '其他';
+      if (index[g] == null) { index[g] = out.length; out.push({ name: g, items: [] }); }
+      out[index[g]].items.push(it);
+    });
+    return out;
+  }
+
+  /** 一次产检的名称：优先用检查类型，其次是第一个检查项目，都没有时叫“产检记录” */
+  function visitTitle(v) {
+    if (!v) return '';
+    if (v.kind) return v.kind;
+    var first = (Array.isArray(v.items) ? v.items : []).filter(function (i) { return i && i.name; })[0];
+    return first ? first.name : '产检记录';
+  }
+
   /* 按孕周排列的常见产检安排，只用于勾选提示，具体以医院安排为准。
    * 2026 年 12 月 24 日按用户提供的一份海淀妇幼产检安排（别人整理的）调整了 23 周以后的内容。
    */
@@ -166,11 +185,11 @@
     var lmp = parseDate(p && p.lmp) ? p.lmp : (p && parseDate(p.edd) ? lmpFromEdd(p.edd) : null);
     var list = (Array.isArray(visits) ? visits : []).filter(function (v) { return parseDate(v.date); });
     var out = PLAN.map(function (row) {
-      var st = { week: row.week, date: lmp ? addDays(lmp, row.week * 7 + 2) : '', items: row.items, status: 'nodate', matched: '', booked: '', next: false };
+      var st = { week: row.week, date: lmp ? addDays(lmp, row.week * 7 + 2) : '', items: row.items, status: 'nodate', matched: '', booked: '', next: false, visitId: null, visitKind: '' };
       if (!lmp) return st;
       var best = null, bestDiff = Infinity;
       list.forEach(function (v) { var d = Math.abs(diffDays(st.date, v.date)); if (d <= PLAN_MATCH_DAYS && d < bestDiff) { best = v; bestDiff = d; } });
-      if (best) { st.status = 'done'; st.matched = best.date; return st; }
+      if (best) { st.status = 'done'; st.matched = best.date; st.visitId = best.id || null; st.visitKind = best.kind || ''; return st; }
       if (st.date < todayStr) { st.status = 'missed'; return st; }
       st.status = 'todo';
       var nv = nextVisit({ visits: list });
@@ -208,6 +227,7 @@
         low: i.low == null ? '' : i.low, high: i.high == null ? '' : i.high
       };
       if (i.note) out.note = i.note;
+      if (i.group) out.group = i.group; // 检查分组，例如“糖耐量试验”“血常规”
       return out;
     });
   }
@@ -403,7 +423,7 @@
     gaOn: gaOn, gaLabel: gaLabel, eddFromLmp: eddFromLmp, lmpFromEdd: lmpFromEdd,
     GAIN_TABLE: GAIN_TABLE, calcBmi: calcBmi, gainTable: gainTable, gainRangeAt: gainRangeAt, gainStatus: gainStatus,
     ITEM_DEFAULTS: ITEM_DEFAULTS, SCHEDULE: SCHEDULE, recommendedItems: recommendedItems, newItem: newItem, itemFlag: itemFlag,
-    cleanItems: cleanItems, PLAN: PLAN, planStatus: planStatus,
+    cleanItems: cleanItems, PLAN: PLAN, planStatus: planStatus, groupItems: groupItems, visitTitle: visitTitle,
     uid: uid, emptyData: emptyData, newVisit: newVisit, normalize: normalize, mergeData: mergeData, nextVisit: nextVisit,
     KDF_ITER: KDF_ITER, newSalt: newSalt, deriveKey: deriveKey, encryptWithKey: encryptWithKey, decryptWithKey: decryptWithKey,
     encryptString: encryptString, decryptString: decryptString, b64encodeText: b64encodeText, b64decodeText: b64decodeText,
