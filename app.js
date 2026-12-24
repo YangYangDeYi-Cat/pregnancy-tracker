@@ -940,5 +940,9 @@
     showLock(env ? 'unlock' : 'setup');
   }
 
-  boot();
+  boot().catch(function (e) {
+    console.error(e);
+    try { showLock(localStorage.getItem(LS.vault) ? 'unlock' : 'setup'); lockError('启动时出错：' + e.message); }
+    catch (e2) { document.body.textContent = '页面启动失败：' + e.message; }
+  });
 })();
