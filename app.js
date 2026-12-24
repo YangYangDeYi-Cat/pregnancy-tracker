@@ -118,10 +118,8 @@
 
   function visitItem(v) {
     var p = profile(), ga = p.edd ? PT.gaOn(v.date, p.edd) : null;
-    var groups = PT.groupItems(v.items).map(function (g) { return g.name; });
     return '<a class="list-item" href="#visit/' + encodeURIComponent(v.id) + '"><div class="t"><b>' + esc(PT.visitTitle(v)) + '</b>' +
-      (ga && ga.total >= 0 ? ' <span class="badge">' + PT.gaLabel(ga) + '</span>' : '') + '</div><div class="s">' + v.date +
-      (groups.length ? ' · ' + esc(groups.join('、')) : '') + '</div></a>';
+      (ga && ga.total >= 0 ? ' <span class="badge">' + PT.gaLabel(ga) + '</span>' : '') + '</div><div class="s">' + v.date + '</div></a>';
   }
 
   /* 产检与安排：按时间列出每一次安排。已经做过的是按钮，点进去看这一次的结果；还没做的显示预计时间和项目 */
@@ -137,7 +135,7 @@
       var date = s.status === 'done' ? s.matched : s.status === 'booked' ? s.booked : s.date;
       rows.push({
         date: date, sort: date || ('9999-' + String(100 + s.week)), ga: gaText(date) || ('孕 ' + s.week + ' 周 + 2 天'),
-        title: s.status === 'done' && s.visitKind ? s.visitKind : s.items,
+        title: s.status === 'done' && s.visitId ? PT.visitTitle(findVisit(s.visitId)) || s.items : s.items,
         sub: '',
         estimated: s.status === 'todo' || s.status === 'missed', status: s.status, href: s.visitId ? '#visit/' + encodeURIComponent(s.visitId) : null, next: s.next
       });
