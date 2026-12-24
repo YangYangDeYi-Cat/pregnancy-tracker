@@ -1,0 +1,348 @@
+/* 产检记录 —— 核心逻辑。
+ * 不依赖界面，可以在 Node 中单独测试（test/run.js）。
+ * 在浏览器里作为普通脚本加载，暴露为 window.PT。
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.PT = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+  var G = typeof globalThis !== 'undefined' ? globalThis : this; // 浏览器和 Node 都能拿到 crypto
+
+  /* ---------- 日期与孕周 ---------- */
+
+  var DAY = 86400000;
+
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+  /** 'YYYY-MM-DD' -> 当地时间零点的 Date；格式不对返回 null */
+  function parseDate(s) {
+    var m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(s == null ? '' : s).trim());
+    if (!m) return null;
+    var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3])) return null; // 2 月 30 日这类
+    return d;
+  }
+
+  function fmtDate(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function today() { return fmtDate(new Date()); }
+  function addDays(s, n) { var d = parseDate(s); d.setDate(d.getDate() + n); return fmtDate(d); }
+
+  /** b - a 的天数 */
+  function diffDays(a, b) { return Math.round((parseDate(b) - parseDate(a)) / DAY); }
+
+  /** 某一天的孕周。以预产期倒推：预产期当天 = 280 天。 */
+  function gaOn(dateStr, edd) {
+    if (!parseDate(dateStr) || !parseDate(edd)) return null;
+    var t = 280 - diffDays(dateStr, edd);
+    return { total: t, weeks: Math.floor(t / 7), days: ((t % 7) + 7) % 7 };
+  }
+
+  function gaLabel(ga) {
+    if (!ga) return '';
+    if (ga.total < 0) return '孕前';
+    return '孕 ' + ga.weeks + ' 周 + ' + ga.days + ' 天';
+  }
+
+  function eddFromLmp(lmp) { return parseDate(lmp) ? addDays(lmp, 280) : null; }
+  function lmpFromEdd(edd) { return parseDate(edd) ? addDays(edd, -280) : null; }
+
+  /* ---------- 体重 ---------- */
+
+  /* 默认值依据《妊娠期妇女体重增长推荐值标准》（WS/T 801—2022）的分类方式。
+   * total: 整个孕期建议增重范围（kg）；rate: 孕中晚期每周增重范围（kg/周）。
+   * 这组数字可在“我的”页面按医生建议修改。
+   */
+  var GAIN_TABLE = [
+    { max: 18.5, label: '低体重', total: [11.0, 16.0], rate: [0.37, 0.51] },
+    { max: 24.0, label: '正常体重', total: [8.0, 14.0], rate: [0.26, 0.48] },
+    { max: 28.0, label: '超重', total: [7.0, 11.0], rate: [0.22, 0.37] },
+    { max: Infinity, label: '肥胖', total: [5.0, 9.0], rate: [0.15, 0.30] }
+  ];
+  var EARLY_MAX = 2.0; // 孕早期（13 周以内）建议增重上限
+
+  function calcBmi(kg, cm) {
+    kg = Number(kg); cm = Number(cm);
+    if (!(kg > 0) || !(cm > 0)) return null;
+    var h = cm / 100;
+    return kg / (h * h);
+  }
+
+  function gainTable(bmiValue) {
+    bmiValue = Number(bmiValue);
+    for (var i = 0; i < GAIN_TABLE.length; i++) if (bmiValue < GAIN_TABLE[i].max) return GAIN_TABLE[i];
+    return null;
+  }
+
+  /** 第 week 周时的建议增重范围 [下限, 上限]（kg）。
+   * 用直线近似：孕 13 周内 0～2 kg，之后按每周范围递增，不超过孕期总范围。
+   * custom: { low, high } 用户自定义的孕期总增重范围，优先使用。
+   */
+  function gainRangeAt(week, row, custom) {
+    var total, rate;
+    if (custom && isFinite(Number(custom.low)) && isFinite(Number(custom.high))) {
+      total = [Number(custom.low), Number(custom.high)];
+      rate = [(total[0] - 0) / 27, (total[1] - EARLY_MAX) / 27];
+    } else {
+      if (!row) return null;
+      total = row.total; rate = row.rate;
+    }
+    if (week <= 13) return [0, Math.min(EARLY_MAX, total[1])];
+    var w = Math.min(week, 40) - 13;
+    return [Math.min(rate[0] * w, total[0]), Math.min(EARLY_MAX + rate[1] * w, total[1])];
+  }
+
+  function gainStatus(gain, range) {
+    if (!range || gain === '' || gain == null || !isFinite(Number(gain))) return '';
+    if (gain < range[0]) return 'low';
+    if (gain > range[1]) return 'high';
+    return 'ok';
+  }
+
+  /* ---------- 检查项目 ---------- */
+
+  /* 常见项目的默认参考范围。不同医院检验单可能不同，每次记录里都可以改。
+   * low 为 0 表示没有有意义的下限。
+   */
+  var ITEM_DEFAULTS = {
+    '收缩压': { unit: 'mmHg', low: 90, high: 140 },
+    '舒张压': { unit: 'mmHg', low: 60, high: 90 },
+    '血红蛋白': { unit: 'g/L', low: 110, high: 160 },
+    '空腹血糖': { unit: 'mmol/L', low: 3.9, high: 5.1 },
+    '餐后 1 小时血糖': { unit: 'mmol/L', low: 0, high: 10.0 },
+    '餐后 2 小时血糖': { unit: 'mmol/L', low: 0, high: 8.5 },
+    '胎心率': { unit: '次/分', low: 110, high: 160 },
+    '宫高': { unit: 'cm' },
+    '腹围': { unit: 'cm' },
+    '体重': { unit: 'kg' }
+  };
+
+  /* 按孕周排列的常见产检安排，只用于勾选提示，具体以医院安排为准。 */
+  var SCHEDULE = [
+    { week: [6, 13], name: '建档与首次检查', items: ['血常规', '尿常规', '血型', '空腹血糖', '肝肾功能', '甲状腺功能', '乙肝、梅毒、HIV 筛查', 'B 超（核对孕周）'] },
+    { week: [11, 13], name: 'NT 检查', items: ['B 超（NT）', '早期唐氏筛查'] },
+    { week: [12, 22], name: '无创 DNA', items: ['无创 DNA（NIPT）'] },
+    { week: [15, 20], name: '唐氏筛查', items: ['唐氏筛查'] },
+    { week: [20, 24], name: '大排畸', items: ['系统超声（大排畸）'] },
+    { week: [24, 28], name: '糖耐量试验', items: ['糖耐量试验（OGTT）', '空腹血糖', '餐后 1 小时血糖', '餐后 2 小时血糖'] },
+    { week: [29, 32], name: '孕晚期超声', items: ['B 超（胎儿生长、胎位）'] },
+    { week: [35, 37], name: 'B 族链球菌筛查', items: ['B 族链球菌（GBS）'] },
+    { week: [36, 41], name: '每周产检', items: ['胎心监护'] }
+  ];
+  var ROUTINE_ITEMS = ['收缩压', '舒张压', '体重', '宫高', '腹围', '胎心率'];
+
+  /** 第 week 周建议勾选的项目（去重，保持顺序） */
+  function recommendedItems(week) {
+    var out = [], seen = {};
+    function add(x) { if (!seen[x]) { seen[x] = true; out.push(x); } }
+    if (week >= 13) ROUTINE_ITEMS.forEach(add);
+    if (isFinite(week)) SCHEDULE.forEach(function (s) { if (week >= s.week[0] && week <= s.week[1]) s.items.forEach(add); });
+    return out;
+  }
+
+  /** 新建一行检查项目，带上默认单位和参考范围 */
+  function newItem(name) {
+    var d = ITEM_DEFAULTS[name] || {};
+    return { name: name || '', value: '', unit: d.unit || '', low: d.low == null ? '' : d.low, high: d.high == null ? '' : d.high };
+  }
+
+  /** 保存前整理检查项目：去掉既没有名称也没有结果的行；文字说明（note）有内容才保留 */
+  function cleanItems(items) {
+    return (Array.isArray(items) ? items : []).filter(function (i) {
+      return i && (i.name || (i.value != null && i.value !== '') || i.note);
+    }).map(function (i) {
+      var out = {
+        name: i.name || '', value: i.value == null ? '' : i.value, unit: i.unit || '',
+        low: i.low == null ? '' : i.low, high: i.high == null ? '' : i.high
+      };
+      if (i.note) out.note = i.note;
+      return out;
+    });
+  }
+
+  /** 'low' 低于参考，'high' 高于参考，'ok' 在范围内，'' 没有可判断的数值 */
+  function itemFlag(item) {
+    if (!item || item.value === '' || item.value == null || !isFinite(Number(item.value))) return '';
+    var v = Number(item.value), lo = Number(item.low), hi = Number(item.high);
+    var hasLow = item.low !== '' && item.low != null && isFinite(lo);
+    var hasHigh = item.high !== '' && item.high != null && isFinite(hi);
+    if (!hasLow && !hasHigh) return '';
+    if (hasLow && v < lo) return 'low';
+    if (hasHigh && v > hi) return 'high';
+    return 'ok';
+  }
+
+  /* ---------- 数据 ---------- */
+
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+
+  function emptyData() {
+    return { version: 1, profile: { hospital: '北京海淀妇幼' }, visits: [], weights: [], updatedAt: null };
+  }
+
+  function newVisit(date) {
+    return {
+      id: uid(), date: date || today(), hospital: '', doctor: '', items: [], noteDoctor: '', noteSelf: '',
+      nextDate: '', nextItems: '', photos: [], source: 'manual'
+    };
+  }
+
+  /** 清理并排序：产检按日期升序，体重按日期升序且同一天只留最后一条 */
+  function normalize(data) {
+    var d = data && typeof data === 'object' ? data : {};
+    var out = {
+      version: 1,
+      profile: d.profile && typeof d.profile === 'object' ? d.profile : {},
+      visits: (Array.isArray(d.visits) ? d.visits : []).filter(function (v) { return v && parseDate(v.date); }),
+      weights: [],
+      updatedAt: d.updatedAt || null
+    };
+    var byDate = {};
+    (Array.isArray(d.weights) ? d.weights : []).forEach(function (w) {
+      if (w && parseDate(w.date) && Number(w.kg) > 0) byDate[w.date] = { date: w.date, kg: Number(w.kg), note: w.note || '' };
+    });
+    Object.keys(byDate).sort().forEach(function (k) { out.weights.push(byDate[k]); });
+    out.visits.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    out.visits.forEach(function (v) { if (!v.id) v.id = uid(); if (!Array.isArray(v.items)) v.items = []; if (!Array.isArray(v.photos)) v.photos = []; });
+    return out;
+  }
+
+  /** 把 incoming 合并进 base：产检按 id、体重按日期，incoming 优先；档案只覆盖有值的字段 */
+  function mergeData(base, incoming) {
+    var out = normalize(base), inc = normalize(incoming);
+    inc.visits.forEach(function (v) {
+      var i = out.visits.map(function (x) { return x.id; }).indexOf(v.id);
+      if (i >= 0) out.visits[i] = v; else out.visits.push(v);
+    });
+    inc.weights.forEach(function (w) {
+      var i = out.weights.map(function (x) { return x.date; }).indexOf(w.date);
+      if (i >= 0) out.weights[i] = w; else out.weights.push(w);
+    });
+    ['edd', 'lmp', 'heightCm', 'preWeightKg', 'gainLow', 'gainHigh', 'hospital', 'doctor'].forEach(function (k) {
+      if (inc.profile[k] != null && inc.profile[k] !== '') out.profile[k] = inc.profile[k];
+    });
+    return normalize(out);
+  }
+
+  /** 下一次产检：以最近一次填了“下次产检日期”的记录为准（日期已过也照常返回，由页面提示） */
+  function nextVisit(data) {
+    var best = null;
+    data.visits.forEach(function (v) {
+      if (parseDate(v.nextDate) && (!best || v.date > best.date)) best = v;
+    });
+    return best;
+  }
+
+  /* ---------- 加密 ---------- */
+
+  var KDF_ITER = 310000;
+
+  function subtle() {
+    if (G.crypto && G.crypto.subtle) return G.crypto.subtle;
+    return require('crypto').webcrypto.subtle; // Node 18
+  }
+  var textEnc = new (typeof TextEncoder !== 'undefined' ? TextEncoder : require('util').TextEncoder)();
+  var textDec = new (typeof TextDecoder !== 'undefined' ? TextDecoder : require('util').TextDecoder)();
+
+  function randomBytes(n) {
+    var b = new Uint8Array(n);
+    if (G.crypto && G.crypto.getRandomValues) G.crypto.getRandomValues(b);
+    else require('crypto').webcrypto.getRandomValues(b);
+    return b;
+  }
+
+  function b64enc(bytes) {
+    var s = '', CH = 0x8000;
+    for (var i = 0; i < bytes.length; i += CH) s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+    if (typeof btoa === 'function') return btoa(s);
+    return require('buffer').Buffer.from(s, 'binary').toString('base64');
+  }
+  function b64dec(str) {
+    str = String(str).replace(/[^A-Za-z0-9+/=]/g, '');
+    var bin = typeof atob === 'function' ? atob(str) : require('buffer').Buffer.from(str, 'base64').toString('binary');
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function b64encodeText(text) { return b64enc(textEnc.encode(text)); }
+  function b64decodeText(b64) { return textDec.decode(b64dec(b64)); }
+
+  /** 用密码和盐推导 AES 密钥 */
+  async function deriveKey(password, saltB64, iterations) {
+    var keyMaterial = await subtle().importKey('raw', textEnc.encode(String(password)), 'PBKDF2', false, ['deriveKey']);
+    return subtle().deriveKey(
+      { name: 'PBKDF2', salt: b64dec(saltB64), iterations: iterations || KDF_ITER, hash: 'SHA-256' },
+      keyMaterial, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']
+    );
+  }
+
+  function newSalt() { return b64enc(randomBytes(16)); }
+
+  /** 加密成一段可保存的文本（JSON），盐和迭代次数也写在里面 */
+  async function encryptWithKey(key, plain, saltB64) {
+    var iv = randomBytes(12);
+    var ct = await subtle().encrypt({ name: 'AES-GCM', iv: iv }, key, textEnc.encode(plain));
+    return JSON.stringify({ v: 1, alg: 'AES-256-GCM', kdf: 'PBKDF2-SHA256', iter: KDF_ITER, salt: saltB64, iv: b64enc(iv), data: b64enc(new Uint8Array(ct)) });
+  }
+
+  /** 解密 encryptWithKey 的输出。密码不对或内容损坏时抛出 code 为 BAD_PASSWORD 的错误 */
+  async function decryptWithKey(key, envelope) {
+    var e = typeof envelope === 'string' ? JSON.parse(envelope) : envelope;
+    try {
+      var pt = await subtle().decrypt({ name: 'AES-GCM', iv: b64dec(e.iv) }, key, b64dec(e.data));
+      return textDec.decode(pt);
+    } catch (err) {
+      var bad = new Error('密码不正确，或数据已损坏');
+      bad.code = 'BAD_PASSWORD';
+      throw bad;
+    }
+  }
+
+  async function encryptString(plain, password) {
+    var salt = newSalt();
+    return encryptWithKey(await deriveKey(password, salt), plain, salt);
+  }
+
+  async function decryptString(envelope, password) {
+    var e = typeof envelope === 'string' ? JSON.parse(envelope) : envelope;
+    return decryptWithKey(await deriveKey(password, e.salt, e.iter), e);
+  }
+
+  /* ---------- 示例数据（仅用于 ?demo=1 预览和测试） ---------- */
+
+  function sampleData() {
+    var edd = addDays(today(), 84); // 让示例落在孕 28 周
+    var pre = 52, h = 163;
+    var p = { edd: edd, heightCm: h, preWeightKg: pre, hospital: '北京海淀妇幼', doctor: '' };
+    function d(week) { return addDays(edd, week * 7 - 280); }
+    var gains = [[4, 0], [6, 0.3], [8, 0.2], [10, 0.4], [12, 0.6], [14, 0.9], [16, 1.4], [18, 2.1], [20, 2.9], [22, 3.7], [24, 4.5], [26, 5.3], [28, 6.1]];
+    function it(name, value, unit, note) { var x = newItem(name); x.value = value; if (unit) x.unit = unit; if (note) x.note = note; return x; }
+    var visits = [
+      { id: 'demo-1', date: d(7), source: 'screenshot', items: [it('B 超（核对孕周）', '', '', '宫内早孕，可见胎心搏动')],
+        noteDoctor: '宫内早孕，孕周与停经天数相符。继续服用叶酸。', noteSelf: '下次做 NT，需要提前预约。', nextDate: d(12), nextItems: 'NT、早期唐氏筛查、血常规、尿常规' },
+      { id: 'demo-2', date: d(12), source: 'screenshot', items: [it('B 超（NT）', '1.2', 'mm'), it('早期唐氏筛查', '', '', '低风险'), it('血红蛋白', '125')],
+        noteDoctor: 'NT 值在正常范围，早期唐筛低风险。', noteSelf: '医生建议 16 周做唐氏筛查，或直接做无创 DNA。', nextDate: d(16), nextItems: '唐氏筛查 / 无创 DNA' },
+      { id: 'demo-3', date: d(16), source: 'screenshot', items: [it('唐氏筛查', '', '', '低风险'), it('收缩压', '108'), it('舒张压', '68')],
+        noteDoctor: '低风险，常规产检。', noteSelf: '', nextDate: d(22), nextItems: '系统超声（大排畸）' },
+      { id: 'demo-4', date: d(22), source: 'screenshot', items: [it('系统超声（大排畸）', '', '', '未见明显异常')],
+        noteDoctor: '胎儿各系统结构未见明显异常。', noteSelf: '24～28 周做糖耐，需要空腹，提前挂号。', nextDate: d(25), nextItems: '糖耐量试验（空腹）' },
+      { id: 'demo-5', date: d(25), source: 'screenshot', items: [it('空腹血糖', '4.6'), it('餐后 1 小时血糖', '7.8'), it('餐后 2 小时血糖', '6.9'), it('血红蛋白', '118')],
+        noteDoctor: '糖耐量试验结果正常，无妊娠期糖尿病。血红蛋白略低于孕前，注意补铁。', noteSelf: '问一下是否需要补铁剂。', nextDate: d(28), nextItems: '常规产检' },
+      { id: 'demo-6', date: d(28), source: 'manual', items: [it('收缩压', '112'), it('舒张压', '74'), it('宫高', '27'), it('腹围', '92'), it('胎心率', '140')],
+        noteDoctor: '血压正常，宫高与孕周相符，胎心正常。', noteSelf: '30 周做 B 超看胎位。', nextDate: d(30), nextItems: 'B 超（胎儿生长、胎位）、血常规、尿常规' }
+    ];
+    return normalize({ version: 1, profile: p, visits: visits, weights: gains.map(function (g) { return { date: d(g[0]), kg: Math.round((pre + g[1]) * 10) / 10 }; }), updatedAt: new Date().toISOString() });
+  }
+
+  return {
+    parseDate: parseDate, fmtDate: fmtDate, today: today, addDays: addDays, diffDays: diffDays,
+    gaOn: gaOn, gaLabel: gaLabel, eddFromLmp: eddFromLmp, lmpFromEdd: lmpFromEdd,
+    GAIN_TABLE: GAIN_TABLE, calcBmi: calcBmi, gainTable: gainTable, gainRangeAt: gainRangeAt, gainStatus: gainStatus,
+    ITEM_DEFAULTS: ITEM_DEFAULTS, SCHEDULE: SCHEDULE, recommendedItems: recommendedItems, newItem: newItem, itemFlag: itemFlag,
+    cleanItems: cleanItems,
+    uid: uid, emptyData: emptyData, newVisit: newVisit, normalize: normalize, mergeData: mergeData, nextVisit: nextVisit,
+    KDF_ITER: KDF_ITER, newSalt: newSalt, deriveKey: deriveKey, encryptWithKey: encryptWithKey, decryptWithKey: decryptWithKey,
+    encryptString: encryptString, decryptString: decryptString, b64encodeText: b64encodeText, b64decodeText: b64decodeText,
+    sampleData: sampleData
+  };
+});
