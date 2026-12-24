@@ -96,7 +96,7 @@ canvas{width:100%;display:block}
     <div class="field" id="lock-pass2-wrap" hidden><label>再输入一次</label><input type="password" id="lock-pass2" autocomplete="new-password" placeholder="至少 6 位"></div>
     <p class="hint" id="lock-err" style="color:var(--high)"></p>
     <div class="actions">
-      <button id="lock-btn" class="ghost" hidden>只读查看</button>
+      <button id="lock-btn" hidden>查看记录</button>
       <button id="lock-btn-edit">解锁</button>
     </div>
     <p class="hint" id="lock-note" hidden>数据在本机加密保存。请记住密码，忘记后无法恢复。</p>
@@ -115,6 +115,7 @@ canvas{width:100%;display:block}
     <button data-go="home">首页</button>
     <button data-go="visits">产检</button>
     <button data-go="weights">体重</button>
+    <button data-go="plan">安排</button>
     <button data-go="share">分享</button>
     <button data-go="settings">我的</button>
   </nav>
