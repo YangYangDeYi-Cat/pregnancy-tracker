@@ -136,6 +136,49 @@
   ];
   var ROUTINE_ITEMS = ['收缩压', '舒张压', '体重', '宫高', '腹围', '胎心率'];
 
+  /* 一份按孕周排列的产检安排（孕周 + 2 天），来自用户提供的别人在海淀妇幼的记录，2026 年 12 月 24 日。
+   * 只用于在网页上标出“已做 / 待做”，具体以医生预约为准。
+   */
+  var PLAN = [
+    { week: 7, items: '验血、血型、尿常规、心电图' },
+    { week: 9, items: 'B 超、建档' },
+    { week: 12, items: '抽血、尿常规、NT、基因检测抽血' },
+    { week: 15, items: '尿常规、无创 DNA（抽血）' },
+    { week: 19, items: 'B 超、尿常规' },
+    { week: 23, items: '大排畸、尿常规' },
+    { week: 25, items: '血常规、糖耐量试验、胎儿心脏彩超、尿常规' },
+    { week: 28, items: 'B 超、尿常规' },
+    { week: 31, items: '空腹抽血（肝功能、血糖、糖化血红蛋白、血常规、不规则抗体）、小排畸、尿常规' },
+    { week: 34, items: '肝胆胰脾 B 超、心脏彩超、尿常规' },
+    { week: 35, items: '抽血、胎心监护、尿常规' },
+    { week: 36, items: 'B 族链球菌筛查、骨盆测量、胎心监护、尿常规、心电图、B 超' },
+    { week: 37, items: 'B 超、胎心监护、尿常规、抽血' },
+    { week: 38, items: '尿常规、胎心监护' }
+  ];
+  var PLAN_MATCH_DAYS = 10; // 产检记录的日期与安排日期相差不超过这么多天，就算完成了这一项安排
+
+  /** 把安排表和已有的产检记录对照。status：done 已做，booked 已预约，todo 待做，missed 日期已过但记录里没有，nodate 没有预产期无法推算日期 */
+  function planStatus(p, visits, todayStr) {
+    var lmp = parseDate(p && p.lmp) ? p.lmp : (p && parseDate(p.edd) ? lmpFromEdd(p.edd) : null);
+    var list = (Array.isArray(visits) ? visits : []).filter(function (v) { return parseDate(v.date); });
+    var out = PLAN.map(function (row) {
+      var st = { week: row.week, date: lmp ? addDays(lmp, row.week * 7 + 2) : '', items: row.items, status: 'nodate', matched: '', booked: '', next: false };
+      if (!lmp) return st;
+      var best = null, bestDiff = Infinity;
+      list.forEach(function (v) { var d = Math.abs(diffDays(st.date, v.date)); if (d <= PLAN_MATCH_DAYS && d < bestDiff) { best = v; bestDiff = d; } });
+      if (best) { st.status = 'done'; st.matched = best.date; return st; }
+      if (st.date < todayStr) { st.status = 'missed'; return st; }
+      st.status = 'todo';
+      var nv = nextVisit({ visits: list });
+      if (nv && Math.abs(diffDays(st.date, nv.nextDate)) <= PLAN_MATCH_DAYS) { st.status = 'booked'; st.booked = nv.nextDate; }
+      return st;
+    });
+    for (var i = 0; i < out.length; i++) {
+      if (out[i].status === 'todo' || out[i].status === 'booked') { out[i].next = true; break; }
+    }
+    return out;
+  }
+
   /** 第 week 周建议勾选的项目（去重，保持顺序） */
   function recommendedItems(week) {
     var out = [], seen = {};
@@ -344,7 +387,7 @@
     gaOn: gaOn, gaLabel: gaLabel, eddFromLmp: eddFromLmp, lmpFromEdd: lmpFromEdd,
     GAIN_TABLE: GAIN_TABLE, calcBmi: calcBmi, gainTable: gainTable, gainRangeAt: gainRangeAt, gainStatus: gainStatus,
     ITEM_DEFAULTS: ITEM_DEFAULTS, SCHEDULE: SCHEDULE, recommendedItems: recommendedItems, newItem: newItem, itemFlag: itemFlag,
-    cleanItems: cleanItems,
+    cleanItems: cleanItems, PLAN: PLAN, planStatus: planStatus,
     uid: uid, emptyData: emptyData, newVisit: newVisit, normalize: normalize, mergeData: mergeData, nextVisit: nextVisit,
     KDF_ITER: KDF_ITER, newSalt: newSalt, deriveKey: deriveKey, encryptWithKey: encryptWithKey, decryptWithKey: decryptWithKey,
     encryptString: encryptString, decryptString: decryptString, b64encodeText: b64encodeText, b64decodeText: b64decodeText,
