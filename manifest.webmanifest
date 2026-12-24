@@ -1,0 +1,9 @@
+{
+  "name": "产检记录",
+  "short_name": "产检记录",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#f4f5f7",
+  "theme_color": "#c94f7c",
+  "lang": "zh-CN"
+}
