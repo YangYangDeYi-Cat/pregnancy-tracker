@@ -268,6 +268,7 @@
       '<button class="ghost" style="width:100%;margin-top:10px">保存体重</button></form></section>' +
       '<section class="card"><h2>体重变化</h2><canvas data-chart="240" height="240"></canvas>' + weightNote +
       (profile().edd && Number(profile().preWeightKg) > 0 ? '' : '<p class="hint">在“我的”里填写预产期和孕前体重后，会显示建议增重范围。</p>') + '</section>' +
+      stepCards() +
       '<section class="card"><h2>记录（' + list.length + ' 条）</h2>' +
       (list.length ? list.map(function (w) {
         var info = weightInfo(w), ga = profile().edd ? PT.gaOn(w.date, profile().edd) : null;
@@ -275,6 +276,48 @@
           (ga && ga.total >= 0 ? PT.gaLabel(ga) : '') + '</span>' + (isOwner() ? '<button class="link" data-act="weight-del" data-date="' + w.date + '" style="float:right;color:var(--high)">删除</button>' : '') + '</div>' +
           '<div class="s">' + w.kg + ' kg' + esc(info.text) + (w.note ? ' · ' + esc(w.note) : '') + '</div></div>';
       }).join('') : '<div class="muted">还没有体重记录。</div>') + '</section>';
+  }
+
+  /* 每日步数：最近两周的柱状图和全部记录 */
+  function stepCards() {
+    var all = S.data.steps || [];
+    if (!all.length) return '';
+    var last14 = all.slice(-14), last7 = all.slice(-7);
+    var avg7 = Math.round(last7.reduce(function (a, s) { return a + s.steps; }, 0) / last7.length);
+    var avg14 = Math.round(last14.reduce(function (a, s) { return a + s.steps; }, 0) / last14.length);
+    return '<section class="card"><h2>每日步数</h2><canvas data-steps="170" height="170"></canvas>' +
+      '<p class="hint" style="margin:8px 0 0">最近 7 天平均 ' + avg7.toLocaleString('en-US') + ' 步/天，最近 ' + last14.length + ' 天平均 ' + avg14.toLocaleString('en-US') + ' 步/天。图里是最近 ' + last14.length + ' 天。</p></section>' +
+      '<section class="card"><h2>步数记录（' + all.length + ' 条）</h2>' +
+      all.slice().reverse().map(function (s) {
+        var ga = profile().edd ? PT.gaOn(s.date, profile().edd) : null;
+        return '<div class="list-item"><div class="t">' + s.date + (ga && ga.total >= 0 ? ' <span class="badge">' + PT.gaLabel(ga) + '</span>' : '') + '</div>' +
+          '<div class="s">' + s.steps.toLocaleString('en-US') + ' 步</div></div>';
+      }).join('') + '</section>';
+  }
+
+  function drawSteps(canvas, o) {
+    var W = o.w, H = o.h, k = o.k;
+    canvas.width = W; canvas.height = H;
+    var ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, W, H);
+    var all = (S.data.steps || []).slice(-14);
+    if (!all.length) return;
+    var max = Math.max(1000, Math.max.apply(null, all.map(function (s) { return s.steps; }))) * 1.18;
+    var padB = 18 * k, padT = 14 * k, gap = 6 * k, bw = (W - gap * (all.length - 1)) / all.length;
+    ctx.font = (10 * k) + 'px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+    all.forEach(function (s, i) {
+      var x = i * (bw + gap), h = (H - padB - padT) * s.steps / max, y = H - padB - h;
+      ctx.fillStyle = '#c94f7c';
+      ctx.fillRect(x, y, bw, h);
+      ctx.fillStyle = '#737a87'; ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(s.steps >= 1000 ? (Math.round(s.steps / 100) / 10) + 'k' : String(s.steps), x + bw / 2, y - 2 * k);
+      if (all.length <= 8 || i % 2 === 1 || i === all.length - 1) {
+        ctx.textBaseline = 'top';
+        ctx.textAlign = i === all.length - 1 && all.length > 8 ? 'right' : 'center';
+        ctx.fillText(s.date.slice(5), i === all.length - 1 && all.length > 8 ? x + bw : x + bw / 2, H - padB + 4 * k);
+      }
+    });
   }
 
   /* 产检安排：把按孕周排列的安排表和已有记录对照，标出已做、已预约、待做 */
@@ -358,6 +401,9 @@
     var dpr = window.devicePixelRatio || 1;
     $$('canvas[data-chart]').forEach(function (c) {
       drawWeightChart(c, { w: Math.round(c.clientWidth * dpr) || 300, h: Math.round(Number(c.getAttribute('data-chart')) * dpr), k: dpr });
+    });
+    $$('canvas[data-steps]').forEach(function (c) {
+      drawSteps(c, { w: Math.round(c.clientWidth * dpr) || 300, h: Math.round(Number(c.getAttribute('data-steps')) * dpr), k: dpr });
     });
     if (!isOwner()) {
       $$('#main [data-edit]').forEach(function (el) { el.remove(); });
