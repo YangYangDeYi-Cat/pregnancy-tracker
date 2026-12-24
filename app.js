@@ -58,16 +58,26 @@
     return { local: '有改动未同步', syncing: '同步中…', synced: '已同步', error: '同步失败' + (S.syncMsg ? '：' + S.syncMsg : '') }[S.sync] || '';
   }
 
+  /* 建议增重范围用的是哪一档：优先用用户填的范围，其次按身高和孕前体重算；
+   * 没填身高时先按“正常体重”一档显示（assumed 为 true），页面上会说明 */
+  function gainRef() {
+    var p = profile(), pre = Number(p.preWeightKg);
+    if (!(pre > 0)) return { row: null, custom: null, assumed: false };
+    var custom = p.gainLow !== '' && p.gainLow != null && p.gainHigh !== '' && p.gainHigh != null ? { low: p.gainLow, high: p.gainHigh } : null;
+    if (custom) return { row: null, custom: custom, assumed: false };
+    if (Number(p.heightCm) > 0) return { row: PT.gainTable(PT.calcBmi(pre, p.heightCm)), custom: null, assumed: false };
+    return { row: PT.GAIN_TABLE[1], custom: null, assumed: true };
+  }
+
   /** 某条体重记录相对孕前的变化和参考范围 */
   function weightInfo(w) {
     var p = profile(), pre = Number(p.preWeightKg), edd = p.edd;
     var out = { gain: null, range: null, status: '', text: '' };
     if (!(pre > 0)) return out;
     out.gain = Math.round((w.kg - pre) * 10) / 10;
-    var row = pre > 0 && Number(p.heightCm) > 0 ? PT.gainTable(PT.calcBmi(pre, p.heightCm)) : null;
-    var custom = p.gainLow !== '' && p.gainLow != null && p.gainHigh !== '' && p.gainHigh != null ? { low: p.gainLow, high: p.gainHigh } : null;
+    var ref = gainRef();
     var ga = edd ? PT.gaOn(w.date, edd) : null;
-    out.range = ga ? PT.gainRangeAt(ga.total / 7, row, custom) : null;
+    out.range = ga ? PT.gainRangeAt(ga.total / 7, ref.row, ref.custom) : null;
     out.status = PT.gainStatus(out.gain, out.range);
     var sign = out.gain > 0 ? '+' : '';
     out.text = '（比孕前 ' + sign + out.gain + ' kg' + (out.status === 'ok' ? '，在参考范围内' : out.status === 'low' ? '，低于参考范围' : out.status === 'high' ? '，高于参考范围' : '') + '）';
@@ -230,11 +240,20 @@
 
   function renderWeights() {
     var list = S.data.weights.slice().reverse();
+    var ref = gainRef(), gaT = gaToday(), weightNote = '';
+    if (ref.row || ref.custom) {
+      var now = gaT && gaT.total >= 0 ? PT.gainRangeAt(gaT.total / 7, ref.row, ref.custom) : null;
+      var last = S.data.weights.length ? S.data.weights[S.data.weights.length - 1] : null;
+      weightNote = '<p class="hint" style="margin:8px 0 0">粉色区域是建议增重范围，两条虚线是上限和下限。' +
+        (now ? '本周建议增重 ' + now[0].toFixed(1) + '～' + now[1].toFixed(1) + ' kg。' : '') +
+        (last && last.kg > Number(profile().preWeightKg) ? '最近一次（' + last.date + '）比孕前增加 ' + (Math.round((last.kg - Number(profile().preWeightKg)) * 10) / 10) + ' kg。' : '') +
+        (ref.assumed ? '还没有填写身高，暂按孕前体重“正常”一档显示；在“我的”里填写身高后会更准确。' : '') + '</p>';
+    }
     return '<section class="card" data-edit><h2>记体重</h2><form data-form="weight"><div class="row">' +
       '<input type="date" name="date" value="' + PT.today() + '" required aria-label="日期">' +
       '<input type="number" name="kg" step="0.1" inputmode="decimal" placeholder="体重（kg）" required aria-label="体重"></div>' +
       '<button class="ghost" style="width:100%;margin-top:10px">保存体重</button></form></section>' +
-      '<section class="card"><h2>体重变化</h2><canvas data-chart="240" height="240"></canvas>' +
+      '<section class="card"><h2>体重变化</h2><canvas data-chart="240" height="240"></canvas>' + weightNote +
       (profile().edd && Number(profile().preWeightKg) > 0 ? '' : '<p class="hint">在“我的”里填写预产期和孕前体重后，会显示建议增重范围。</p>') + '</section>' +
       '<section class="card"><h2>记录（' + list.length + ' 条）</h2>' +
       (list.length ? list.map(function (w) {
@@ -318,8 +337,7 @@
     var padL = 38 * k, padR = 12 * k, padT = 16 * k, padB = 26 * k;
     var pts = S.data.weights.map(function (w) { return { w: w, ga: edd ? PT.gaOn(w.date, edd) : null }; })
       .filter(function (x) { return x.ga && x.ga.total >= 0 && isFinite(Number(x.w.kg)); });
-    var row = pre > 0 && Number(p.heightCm) > 0 ? PT.gainTable(PT.calcBmi(pre, p.heightCm)) : null;
-    var custom = p.gainLow != null && p.gainLow !== '' && p.gainHigh != null && p.gainHigh !== '' ? { low: p.gainLow, high: p.gainHigh } : null;
+    var ref = gainRef(), row = ref.row, custom = ref.custom;
     var hasBand = !!(row || custom);
     var hasPre = pre > 0;
     var gains = pts.map(function (x) { return x.w.kg - pre; });
@@ -350,8 +368,22 @@
       for (var a = 0; a <= 80; a++) { var r1 = PT.gainRangeAt(a / 2, row, custom); if (a === 0) ctx.moveTo(x(a / 2), y(r1[1])); else ctx.lineTo(x(a / 2), y(r1[1])); }
       for (var b = 80; b >= 0; b--) { var r2 = PT.gainRangeAt(b / 2, row, custom); ctx.lineTo(x(b / 2), y(r2[0])); }
       ctx.closePath();
-      ctx.fillStyle = 'rgba(201,79,124,.13)';
+      ctx.fillStyle = 'rgba(201,79,124,.16)';
       ctx.fill();
+      /* 上限和下限各画一条虚线，并写上文字 */
+      ctx.strokeStyle = 'rgba(201,79,124,.85)'; ctx.lineWidth = 1.5 * k; ctx.setLineDash([5 * k, 4 * k]);
+      [[1, '上限'], [0, '下限']].forEach(function (ln) {
+        ctx.beginPath();
+        for (var c = 0; c <= 80; c++) { var rr = PT.gainRangeAt(c / 2, row, custom), px = x(c / 2), py = y(rr[ln[0]]); if (c === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py); }
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+      ctx.font = (11 * k) + 'px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillStyle = 'rgba(160,45,90,.95)';
+      var rl = PT.gainRangeAt(36, row, custom);
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'bottom'; ctx.fillText('建议上限', x(39.5), y(rl[1]) - 2 * k);
+      ctx.textBaseline = 'top'; ctx.fillText('建议下限', x(39.5), y(rl[0]) + 2 * k);
     }
 
     var colors = { ok: '#1f9d55', low: '#d97706', high: '#dc2626', '': '#c94f7c' };
