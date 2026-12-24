@@ -61,6 +61,11 @@ h2 .muted{font-weight:400;margin-left:6px}
 .item .ref{grid-column:1/-1;display:flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)}
 .item .ref input{width:70px;padding:4px 8px;font-size:14px}
 .item .ref .badge{margin-left:auto}
+details.grp summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;font-weight:600;border-top:1px solid var(--line)}
+details.grp summary::-webkit-details-marker{display:none}
+details.grp summary::after{content:"展开";flex:none;font-size:12px;font-weight:400;color:var(--muted)}
+details.grp[open] summary::after{content:"收起"}
+details.grp summary .muted{font-weight:400;font-size:13px}
 .item .ref button{background:none;color:var(--muted);padding:0 6px;font-size:18px;line-height:1}
 .tabbar{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:5}
 .tabbar button{flex:1;background:none;color:var(--muted);border-radius:0;padding:8px 0 10px;font-size:13px}
@@ -114,7 +119,6 @@ canvas{width:100%;display:block}
     <button data-go="home">首页</button>
     <button data-go="visits">产检</button>
     <button data-go="weights">体重</button>
-    <button data-go="plan">安排</button>
     <button data-go="settings">我的</button>
   </nav>
 </div>
