@@ -359,7 +359,8 @@
     return '<section class="card"><h2>我的档案</h2>' +
       row('预产期', p.edd) + row('末次月经', p.lmp) +
       row('身高', p.heightCm ? p.heightCm + ' cm' : '') + row('孕前体重', p.preWeightKg ? p.preWeightKg + ' kg' : '') +
-      row('建议增重范围', range) + row('医院', p.hospital) + row('医生', p.doctor) + '</section>' +
+      row('建议增重范围', range) + row('医院', p.hospital) +
+      row('保健品', Array.isArray(p.supplements) ? p.supplements.join('、') : '') + '</section>' +
       '<section class="card"><h2>关于这个网页</h2><p class="hint" style="margin:0">网页只用于查看，不能在这里修改。需要补充或更正记录，请把报告发给整理记录的人。</p></section>' +
       '<section class="card"><h2>说明</h2><p class="hint" style="margin:0">参考范围按常见标准设置，不同医院的检验单可能不同，以医生判断为准。本页面只做记录和提示，不能替代医生的诊断。</p></section>' +
       (S.demo ? '<section class="card"><p class="hint" style="margin:0">当前显示的是示例数据，用于预览页面效果。</p></section>' : '');
