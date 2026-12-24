@@ -35,7 +35,8 @@
   }
   function profile() { return (S.data && S.data.profile) || {}; }
   function gaToday() { var p = profile(); return p.edd ? PT.gaOn(PT.today(), p.edd) : null; }
-  function isOwner() { return S.demo || S.cfg.role === 'owner'; }
+  /* 2026 年 12 月 24 日起，网页只用于查看：所有修改都通过 GitHub 仓库进行，网页里不再提供编辑入口 */
+  function isOwner() { return false; }
   function canSync() { return !S.demo && S.cfg.role === 'owner' && !!(S.cfg.token && S.cfg.owner && S.cfg.repo); }
   /* GitHub：网页所在的公开仓库。加密后的记录放在这里，家人不用令牌就能读取 */
   function gh() { return S.cfg.gh && typeof S.cfg.gh === 'object' ? S.cfg.gh : {}; }
@@ -95,7 +96,7 @@
   function parseRoute() {
     var h = (location.hash || '#home').slice(1).split('/');
     var name = h[0] || 'home';
-    if (['home', 'visits', 'visit', 'weights', 'share', 'settings'].indexOf(name) < 0) name = 'home';
+    if (['home', 'visits', 'visit', 'weights', 'plan', 'share', 'settings'].indexOf(name) < 0) name = 'home';
     if (name !== 'visit') { S.edit = null; S.editId = null; S.isNew = false; }
     route.name = name; route.id = h[1] ? decodeURIComponent(h[1]) : null;
     render();
@@ -103,13 +104,13 @@
 
   function render() {
     if (!S.data) return;
-    var titles = { home: '产检记录', visits: '产检记录', visit: S.isNew ? '新增产检' : '产检详情', weights: '体重变化', share: '分享给家人', settings: '我的' };
+    var titles = { home: '产检记录', visits: '产检记录', visit: S.isNew ? '新增产检' : '产检详情', weights: '体重变化', plan: '产检安排', share: '分享给家人', settings: '我的' };
     $('#page-title').textContent = titles[route.name] || '产检记录';
     $$('#tabbar button').forEach(function (b) {
       var g = b.getAttribute('data-go');
       b.classList.toggle('on', g === route.name || (route.name === 'visit' && g === 'visits'));
     });
-    var fn = { home: renderHome, visits: renderVisits, visit: renderVisit, weights: renderWeights, share: renderShare, settings: renderSettings }[route.name];
+    var fn = { home: renderHome, visits: renderVisits, visit: renderVisit, weights: renderWeights, plan: renderPlan, share: renderShare, settings: renderSettings }[route.name];
     $('#main').innerHTML = fn ? fn() : renderHome();
     setSync(S.sync, S.syncMsg);
     afterRender();
@@ -276,6 +277,26 @@
       }).join('') : '<div class="muted">还没有体重记录。</div>') + '</section>';
   }
 
+  /* 产检安排：把按孕周排列的安排表和已有记录对照，标出已做、已预约、待做 */
+  function renderPlan() {
+    var today = PT.today();
+    var list = PT.planStatus(profile(), S.data.visits, today);
+    var LABEL = { done: '已做', booked: '已预约', todo: '待做', missed: '记录里还没有', nodate: '无法推算日期' };
+    var CLASS = { done: 'ok', booked: 'ok', todo: '', missed: 'high', nodate: 'high' };
+    var next = list.filter(function (s) { return s.next; })[0];
+    var doneCount = list.filter(function (s) { return s.status === 'done'; }).length;
+    return '<section class="card"><h2>产检安排</h2>' +
+      (next ? '<div class="big">' + next.date + ' <span class="badge ok">孕 ' + next.week + ' 周 + 2 天</span></div><div class="muted">' + esc(next.items) + '</div>' : '<div class="muted">以后的安排请以医生预约为准。</div>') +
+      '<p class="hint" style="margin:10px 0 0">已做 ' + doneCount + ' 次，共 ' + list.length + ' 次安排。日期按预产期或末次月经推算；这份安排整理自别人的产检记录，你的实际情况以医生预约为准。</p></section>' +
+      '<section class="card"><h2>全部安排</h2>' +
+      list.map(function (s) {
+        return '<div class="list-item"><div class="t">' + (s.date ? s.date : '日期未定') +
+          ' <span class="badge">孕 ' + s.week + ' 周 + 2 天</span>' +
+          '<span class="badge ' + (CLASS[s.status] || '') + '">' + LABEL[s.status] + (s.status === 'done' && s.matched ? '（' + s.matched + '）' : s.status === 'booked' && s.booked ? '（' + s.booked + '）' : '') + (s.next ? ' · 下一次' : '') + '</span></div>' +
+          '<div class="s">' + esc(s.items) + '</div></div>';
+      }).join('') + '</section>';
+  }
+
   function renderShare() {
     var o = shareOpts();
     return '<section class="card"><h2>选择给家人看的内容</h2>' +
@@ -322,6 +343,7 @@
       '<section class="card"><h2>数据</h2><div class="actions"><button class="plain" data-act="export">导出备份</button><button class="plain" data-act="import">导入文件</button></div>' +
       '<div class="actions"><button class="plain" data-act="passwd">修改密码</button></div>' +
       '<p class="hint">导出的备份不加密，请只保存在自己的设备里。</p></section>' : '') +
+      '<section class="card"><h2>关于这个网页</h2><p class="hint" style="margin:0">网页只用于查看，不能在这里修改。需要补充或更正记录，请把报告发给整理记录的人。</p></section>' +
       '<section class="card"><h2>说明</h2><p class="hint" style="margin:0">参考范围按常见标准设置，不同医院的检验单可能不同，以医生判断为准。本页面只做记录和提示，不能替代医生的诊断。</p></section>' +
       (S.demo ? '<section class="card"><p class="hint" style="margin:0">当前显示的是示例数据，用于预览页面效果。</p></section>' : '');
   }
@@ -332,8 +354,11 @@
       drawWeightChart(c, { w: Math.round(c.clientWidth * dpr) || 300, h: Math.round(Number(c.getAttribute('data-chart')) * dpr), k: dpr });
     });
     if (!isOwner()) {
+      $$('#main [data-edit]').forEach(function (el) { el.remove(); });
       $$('#main form[data-form="profile"] input').forEach(function (el) { el.disabled = true; });
       $$('#main select[data-f="kind"]').forEach(function (el) { el.disabled = true; });
+      $$('#main form[data-form="visit"] input, #main form[data-form="visit"] textarea').forEach(function (el) { el.disabled = true; });
+      $$('#main [data-act="item-del"], #main [data-act="photo-add"], #main .chip').forEach(function (el) { el.remove(); });
     }
     if (route.name === 'visit') loadPhotos();
     if (S.demo && route.name === 'share') genShare(); // 示例模式下自动生成，方便预览
@@ -914,7 +939,8 @@
     $('#lock-title').textContent = setup ? '设置密码' : '产检记录';
     $('#lock-hint').textContent = setup ? '第一次使用，请设置一个密码。产检记录会用它加密后再保存。' : '请输入密码查看记录';
     $('#lock-pass2-wrap').hidden = !setup;
-    $('#lock-btn').hidden = setup;
+    $('#lock-btn').hidden = false;
+    $('#lock-btn-edit').hidden = true; // 网页只读，不提供“解锁并编辑”
     $('#lock-btn-edit').textContent = setup ? '开始使用' : '我是记录者，解锁并编辑';
     $('#lock-note').hidden = !setup;
     S.lockMode = mode;
@@ -928,7 +954,11 @@
 
   async function unlock(pass) {
     var e = JSON.parse(localStorage.getItem(LS.vault));
-    if (!e || typeof e !== 'object' || !e.salt) throw new Error('本机还没有加密记录');
+    if (!e || typeof e !== 'object' || !e.salt) {
+      var fresh = await fetchStatic(DATA_PATH);
+      if (fresh) { localStorage.setItem(LS.vault, fresh); e = JSON.parse(fresh); }
+    }
+    if (!e || typeof e !== 'object' || !e.salt) throw new Error('暂时读不到线上记录，请检查网络后重新打开');
     S.key = await PT.deriveKey(pass, e.salt, e.iter);
     S.data = PT.normalize(JSON.parse(await PT.decryptWithKey(S.key, e)));
     S.salt = e.salt; S.pass = pass;
@@ -990,7 +1020,8 @@
     if (env && saved) {
       try { await unlock(saved); enter(); return; } catch (e) { sessionStorage.removeItem(LS.pass); }
     }
-    showLock(env ? 'unlock' : 'setup');
+    showLock('unlock');
+    if (!env) lockError('暂时读不到线上记录，请检查网络后重新打开');
   }
 
   boot().catch(function (e) {
