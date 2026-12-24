@@ -84,6 +84,8 @@
     return out;
   }
   function findVisit(id) { return S.data.visits.filter(function (v) { return v.id === id; })[0] || null; }
+  /* 产检类型，只用于在列表里标注这一次是什么检查 */
+  var VISIT_KINDS = ['常规产检', '建档与首次检查', 'NT 检查', '早期唐氏筛查', '唐氏筛查', '无创 DNA', '大排畸', '糖耐量试验', '孕晚期超声', 'B 族链球菌筛查', '其他'];
   function splitItems(s) {
     return String(s || '').split(/[、，,；;/\s]+/).map(function (x) { return x.trim(); }).filter(function (x) { return x; });
   }
@@ -121,6 +123,7 @@
       return s;
     });
     return '<a class="list-item" href="#visit/' + encodeURIComponent(v.id) + '"><div class="t">' + v.date +
+      (v.kind ? ' <span class="badge ok">' + esc(v.kind) + '</span>' : '') +
       (ga ? ' <span class="badge">' + PT.gaLabel(ga) + '</span>' : '') +
       (v.source === 'screenshot' ? '<span class="badge">医院截图整理</span>' : '') + '</div><div class="s">' +
       (names.length ? esc(names.slice(0, 4).join('、') + (names.length > 4 ? ' 等 ' + names.length + ' 项' : '')) : '未填写检查项目') + '</div></a>';
@@ -226,6 +229,9 @@
     var e = S.edit;
     return '<form data-form="visit">' +
       '<section class="card"><div class="field"><label>产检日期</label><input type="date" data-f="date" value="' + esc(e.date) + '" required></div>' +
+      '<div class="field"><label>检查类型</label><select data-f="kind">' +
+      VISIT_KINDS.map(function (k) { var kv = k === '常规产检' ? '' : k; return '<option value="' + esc(kv) + '"' + ((e.kind || '') === kv ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') +
+      '</select></div>' +
       '<div class="row"><div class="field"><label>医院</label><input data-f="hospital" list="hospitals" value="' + esc(e.hospital || profile().hospital || '') + '"></div>' +
       '<div class="field"><label>医生</label><input data-f="doctor" value="' + esc(e.doctor) + '"></div></div>' +
       '<datalist id="hospitals"><option value="北京海淀妇幼"></datalist></section>' +
@@ -327,6 +333,7 @@
     });
     if (!isOwner()) {
       $$('#main form[data-form="profile"] input').forEach(function (el) { el.disabled = true; });
+      $$('#main select[data-f="kind"]').forEach(function (el) { el.disabled = true; });
     }
     if (route.name === 'visit') loadPhotos();
     if (S.demo && route.name === 'share') genShare(); // 示例模式下自动生成，方便预览
@@ -461,7 +468,8 @@
   async function fetchStatic(path) {
     if (location.protocol === 'file:') return null;
     try {
-      var r = await fetch(path, { cache: 'no-store' });
+      /* 网页托管服务会缓存文件约 10 分钟，加一个每次不同的参数，保证读到的是最新的记录 */
+      var r = await fetch(path + (path.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now(), { cache: 'no-store' });
       return r.ok ? await r.text() : null;
     } catch (e) { return null; }
   }
@@ -542,7 +550,7 @@
     if (!env) { if (!quiet && canAnySync()) toast('仓库里还没有记录'); return; }
     var e;
     try { e = JSON.parse(env); } catch (err) { return; }
-    if (env === localStorage.getItem(LS.vault)) { if (canAnySync()) setSync('synced'); return; }
+    if (env === localStorage.getItem(LS.vault)) { if (canAnySync()) setSync('synced'); if (!quiet) toast('已是最新记录'); return; }
     var plain = null;
     try { plain = await PT.decryptWithKey(S.key, e); }
     catch (err) {
@@ -715,8 +723,10 @@
         }
       } else if (m[2] !== 'unit' && m[2] !== 'note') {
         var badge = el.closest('.item').querySelector('.ref .badge'), flag = PT.itemFlag(it);
-        badge.className = 'badge' + (flag ? ' ' + flag : '');
-        badge.textContent = flag === 'ok' ? '在范围内' : flag === 'low' ? '低于参考' : flag === 'high' ? '高于参考' : '';
+        if (badge) {
+          badge.className = 'badge' + (flag ? ' ' + flag : '');
+          badge.textContent = flag === 'ok' ? '在范围内' : flag === 'low' ? '低于参考' : flag === 'high' ? '高于参考' : '';
+        }
       }
       return;
     }
@@ -891,6 +901,8 @@
     location.reload();
   });
 
+  $('#btn-refresh').addEventListener('click', function () { refreshRemote(false); });
+
   window.addEventListener('hashchange', parseRoute);
 
   /* ---------- 启动与解锁 ---------- */
@@ -927,6 +939,7 @@
     $('#view-lock').hidden = true;
     $('#app').hidden = false;
     document.body.classList.toggle('ro', !isOwner());
+    $('#btn-refresh').hidden = isOwner();
     setSync(S.sync, S.syncMsg);
     parseRoute();
     refreshRemote(true);
