@@ -795,6 +795,7 @@
     $('#lock-btn').hidden = setup;
     $('#lock-btn-edit').textContent = setup ? '开始使用' : '我是记录者，解锁并编辑';
     $('#lock-note').hidden = !setup;
+    S.lockMode = mode;
     $('#lock-pass').focus();
   }
   function lockError(msg) {
@@ -805,6 +806,7 @@
 
   async function unlock(pass) {
     var e = JSON.parse(localStorage.getItem(LS.vault));
+    if (!e || typeof e !== 'object' || !e.salt) throw new Error('本机还没有加密记录');
     S.key = await PT.deriveKey(pass, e.salt, e.iter);
     S.data = PT.normalize(JSON.parse(await PT.decryptWithKey(S.key, e)));
     S.salt = e.salt; S.pass = pass;
@@ -846,8 +848,9 @@
         if (S.cfg.role !== 'owner') { S.cfg.role = 'owner'; saveCfg(); }
         enter();
       }
+      $('#lock-err').textContent = '';
     } catch (err) { lockError(err.code === 'BAD_PASSWORD' ? '密码不正确' : '无法读取记录：' + err.message); }
-    this.disabled = false;
+    finally { this.disabled = false; }
   });
 
   async function boot() {
