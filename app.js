@@ -289,10 +289,16 @@
       (next ? '<div class="big">' + next.date + ' <span class="badge ok">孕 ' + next.week + ' 周 + 2 天</span></div><div class="muted">' + esc(next.items) + '</div>' : '<div class="muted">以后的安排请以医生预约为准。</div>') +
       '<p class="hint" style="margin:10px 0 0">已做 ' + doneCount + ' 次，共 ' + list.length + ' 次安排。日期按预产期或末次月经推算；这份安排整理自别人的产检记录，你的实际情况以医生预约为准。</p></section>' +
       '<section class="card"><h2>全部安排</h2>' +
+      '<p class="hint" style="margin-top:0">已做的显示实际检查的日期和当天的孕周；还没有做的显示按预产期推算的时间。</p>' +
       list.map(function (s) {
-        return '<div class="list-item"><div class="t">' + (s.date ? s.date : '日期未定') +
-          ' <span class="badge">孕 ' + s.week + ' 周 + 2 天</span>' +
-          '<span class="badge ' + (CLASS[s.status] || '') + '">' + LABEL[s.status] + (s.status === 'done' && s.matched ? '（' + s.matched + '）' : s.status === 'booked' && s.booked ? '（' + s.booked + '）' : '') + (s.next ? ' · 下一次' : '') + '</span></div>' +
+        // 已做的：显示实际产检日期和当天的孕周；没做的：显示推算的日期和安排表里的孕周
+        var shownDate = s.status === 'done' ? s.matched : s.status === 'booked' ? s.booked : s.date;
+        var gaReal = (s.status === 'done' || s.status === 'booked') && profile().edd ? PT.gaOn(shownDate, profile().edd) : null;
+        var weekText = gaReal && gaReal.total >= 0 ? PT.gaLabel(gaReal) : '孕 ' + s.week + ' 周 + 2 天';
+        return '<div class="list-item"><div class="t">' + (shownDate || '日期未定') +
+          (s.status === 'done' || s.status === 'booked' ? '' : s.date ? ' <span class="muted">（预计）</span>' : '') +
+          ' <span class="badge">' + weekText + '</span>' +
+          '<span class="badge ' + (CLASS[s.status] || '') + '">' + LABEL[s.status] + (s.next ? ' · 下一次' : '') + '</span></div>' +
           '<div class="s">' + esc(s.items) + '</div></div>';
       }).join('') + '</section>';
   }
