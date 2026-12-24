@@ -168,15 +168,21 @@
 
   function itemRow(it, i) {
     var flag = PT.itemFlag(it);
-    var badge = flag ? '<span class="badge ' + flag + '">' + (flag === 'ok' ? '在范围内' : flag === 'low' ? '低于参考' : '高于参考') + '</span>' : '<span class="badge"></span>';
+    var badge = flag ? '<span class="badge ' + flag + '">' + (flag === 'ok' ? '在范围内' : flag === 'low' ? '低于参考' : '高于参考') + '</span>' : '';
     function f(k) { return 'data-f="item.' + i + '.' + k + '"'; }
+    /* 没有参考范围的项目不显示空白的参考输入框，只留一个“参考范围”的链接 */
+    var hasRef = (it.low !== '' && it.low != null) || (it.high !== '' && it.high != null);
+    var refOpen = S.refOpen && S.refOpen[i];
+    var refHtml = (hasRef || refOpen)
+      ? '参考 <input ' + f('low') + ' inputmode="decimal" placeholder="下限" value="' + esc(it.low) + '"> – ' +
+        '<input ' + f('high') + ' inputmode="decimal" placeholder="上限" value="' + esc(it.high) + '">'
+      : (isOwner() ? '<button type="button" class="link" data-act="ref-add" data-i="' + i + '" style="padding:0;font-size:13px">+ 参考范围</button>' : '');
     return '<div class="item">' +
       '<input ' + f('name') + ' list="item-names" placeholder="项目" value="' + esc(it.name) + '">' +
       '<input ' + f('value') + ' inputmode="decimal" placeholder="结果" value="' + esc(it.value) + '">' +
       '<input ' + f('unit') + ' placeholder="单位" value="' + esc(it.unit) + '">' +
       '<input class="note" ' + f('note') + ' placeholder="说明（可选），例如：低风险" value="' + esc(it.note) + '">' +
-      '<div class="ref">参考 <input ' + f('low') + ' inputmode="decimal" placeholder="下限" value="' + esc(it.low) + '"> – ' +
-      '<input ' + f('high') + ' inputmode="decimal" placeholder="上限" value="' + esc(it.high) + '">' + badge +
+      '<div class="ref">' + refHtml + badge +
       '<button type="button" data-act="item-del" data-i="' + i + '" aria-label="删除这一项">×</button></div></div>';
   }
 
@@ -663,9 +669,10 @@
       S.prefill = { date: nv.nextDate, items: splitItems(nv.nextItems) };
       location.hash = '#visit/new';
     }
-    else if (act === 'item-add') { S.edit.items.push(PT.newItem('')); renderVisitParts(); }
-    else if (act === 'item-del') { S.edit.items.splice(Number(el.getAttribute('data-i')), 1); renderVisitParts(); }
-    else if (act === 'chip-add') { S.edit.items.push(PT.newItem(el.getAttribute('data-name'))); renderVisitParts(); }
+    else if (act === 'item-add') { S.edit.items.push(PT.newItem('')); S.refOpen = {}; renderVisitParts(); }
+    else if (act === 'ref-add') { S.refOpen = S.refOpen || {}; S.refOpen[Number(el.getAttribute('data-i'))] = true; renderVisitParts(); }
+    else if (act === 'item-del') { S.edit.items.splice(Number(el.getAttribute('data-i')), 1); S.refOpen = {}; renderVisitParts(); }
+    else if (act === 'chip-add') { S.edit.items.push(PT.newItem(el.getAttribute('data-name'))); S.refOpen = {}; renderVisitParts(); }
     else if (act === 'photo-add') { $('#photo-input').click(); }
     else if (act === 'photo-del') {
       var id = el.getAttribute('data-id');
