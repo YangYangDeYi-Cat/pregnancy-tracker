@@ -83,7 +83,11 @@
     var total, rate;
     if (custom && isFinite(Number(custom.low)) && isFinite(Number(custom.high))) {
       total = [Number(custom.low), Number(custom.high)];
-      rate = [(total[0] - 0) / 27, (total[1] - EARLY_MAX) / 27];
+      /* 每周增重速度：有对应档位时按档位的每周范围等比例缩放（总范围相同则与标准一致）；
+       * 没有对应档位（例如没填身高）时用直线近似 */
+      rate = row && row.total[0] > 0 && row.total[1] > EARLY_MAX
+        ? [row.rate[0] * total[0] / row.total[0], row.rate[1] * (total[1] - EARLY_MAX) / (row.total[1] - EARLY_MAX)]
+        : [(total[0] - 0) / 27, (total[1] - EARLY_MAX) / 27];
     } else {
       if (!row) return null;
       total = row.total; rate = row.rate;
