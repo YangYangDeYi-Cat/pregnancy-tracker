@@ -239,7 +239,7 @@
     };
   }
 
-  /** 清理并排序：产检按日期升序，体重按日期升序且同一天只留最后一条 */
+  /** 清理并排序：产检按日期升序，体重和步数按日期升序且同一天只留最后一条 */
   function normalize(data) {
     var d = data && typeof data === 'object' ? data : {};
     var out = {
@@ -247,6 +247,7 @@
       profile: d.profile && typeof d.profile === 'object' ? d.profile : {},
       visits: (Array.isArray(d.visits) ? d.visits : []).filter(function (v) { return v && parseDate(v.date); }),
       weights: [],
+      steps: [],
       updatedAt: d.updatedAt || null
     };
     var byDate = {};
@@ -254,12 +255,17 @@
       if (w && parseDate(w.date) && Number(w.kg) > 0) byDate[w.date] = { date: w.date, kg: Number(w.kg), note: w.note || '' };
     });
     Object.keys(byDate).sort().forEach(function (k) { out.weights.push(byDate[k]); });
+    var byDay = {};
+    (Array.isArray(d.steps) ? d.steps : []).forEach(function (s) {
+      if (s && parseDate(s.date) && Number(s.steps) >= 0) byDay[s.date] = { date: s.date, steps: Math.round(Number(s.steps)) };
+    });
+    Object.keys(byDay).sort().forEach(function (k) { out.steps.push(byDay[k]); });
     out.visits.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
     out.visits.forEach(function (v) { if (!v.id) v.id = uid(); if (!Array.isArray(v.items)) v.items = []; if (!Array.isArray(v.photos)) v.photos = []; });
     return out;
   }
 
-  /** 把 incoming 合并进 base：产检按 id、体重按日期，incoming 优先；档案只覆盖有值的字段 */
+  /** 把 incoming 合并进 base：产检按 id、体重和步数按日期，incoming 优先；档案只覆盖有值的字段 */
   function mergeData(base, incoming) {
     var out = normalize(base), inc = normalize(incoming);
     inc.visits.forEach(function (v) {
@@ -269,6 +275,10 @@
     inc.weights.forEach(function (w) {
       var i = out.weights.map(function (x) { return x.date; }).indexOf(w.date);
       if (i >= 0) out.weights[i] = w; else out.weights.push(w);
+    });
+    inc.steps.forEach(function (s) {
+      var i = out.steps.map(function (x) { return x.date; }).indexOf(s.date);
+      if (i >= 0) out.steps[i] = s; else out.steps.push(s);
     });
     ['edd', 'lmp', 'heightCm', 'preWeightKg', 'gainLow', 'gainHigh', 'hospital', 'doctor'].forEach(function (k) {
       if (inc.profile[k] != null && inc.profile[k] !== '') out.profile[k] = inc.profile[k];
@@ -383,7 +393,9 @@
       { id: 'demo-6', date: d(28), source: 'manual', items: [it('收缩压', '112'), it('舒张压', '74'), it('宫高', '27'), it('腹围', '92'), it('胎心率', '140')],
         noteDoctor: '血压正常，宫高与孕周相符，胎心正常。', noteSelf: '30 周做 B 超看胎位。', nextDate: d(30), nextItems: 'B 超（胎儿生长、胎位）、血常规、尿常规' }
     ];
-    return normalize({ version: 1, profile: p, visits: visits, weights: gains.map(function (g) { return { date: d(g[0]), kg: Math.round((pre + g[1]) * 10) / 10 }; }), updatedAt: new Date().toISOString() });
+    var steps = [];
+    for (var i = 13; i >= 0; i--) steps.push({ date: addDays(today(), -i), steps: 6000 + (i * 1379) % 5000 });
+    return normalize({ version: 1, profile: p, visits: visits, weights: gains.map(function (g) { return { date: d(g[0]), kg: Math.round((pre + g[1]) * 10) / 10 }; }), steps: steps, updatedAt: new Date().toISOString() });
   }
 
   return {
