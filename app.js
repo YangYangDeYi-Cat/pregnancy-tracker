@@ -269,8 +269,6 @@
       }).join('') + '</div>' +
       (isOwner() ? '<button type="button" class="plain" data-act="item-add" style="width:100%">+ 添加一项</button>' : '') + '</section>' +
       '<section class="card"><h2>医生说明</h2><div class="notes">' + (e.noteDoctor ? esc(e.noteDoctor) : '<span class="muted">没有记录医生说明</span>') + '</div></section>' +
-      '<section class="card"><h2>下次产检</h2><div class="field"><label>日期</label><input type="date" data-f="nextDate" value="' + esc(e.nextDate) + '"></div>' +
-      '<div class="field"><label>要做的项目</label><input data-f="nextItems" value="' + esc(e.nextItems) + '" placeholder="例如：糖耐量试验（空腹）"></div></section>' +
       '<section class="card" data-edit><h2>报告照片</h2><div class="photos" id="photos">' + photosHtml() + '</div>' +
       '<button type="button" class="plain" data-act="photo-add" style="width:100%">+ 拍照或选择照片</button></section>' +
       '<section class="card muted">来源：' + (e.source === 'screenshot' ? '从医院截图整理' : '手动录入') + '</section>' +
