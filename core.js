@@ -300,7 +300,7 @@
       var i = out.steps.map(function (x) { return x.date; }).indexOf(s.date);
       if (i >= 0) out.steps[i] = s; else out.steps.push(s);
     });
-    ['edd', 'lmp', 'heightCm', 'preWeightKg', 'gainLow', 'gainHigh', 'hospital', 'doctor'].forEach(function (k) {
+    ['edd', 'lmp', 'heightCm', 'preWeightKg', 'gainLow', 'gainHigh', 'hospital', 'doctor', 'supplements'].forEach(function (k) {
       if (inc.profile[k] != null && inc.profile[k] !== '') out.profile[k] = inc.profile[k];
     });
     return normalize(out);
