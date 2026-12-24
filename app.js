@@ -19,7 +19,7 @@
   var S = {
     data: null, key: null, salt: null, pass: '', cfg: {}, demo: false,
     sync: 'local', syncMsg: '', edit: null, editId: null, isNew: false, prefill: null,
-    newPhotos: {}, photos: {}
+    newPhotos: {}, ghPhotos: {}, photos: {}
   };
   var route = { name: 'home', id: null };
 
@@ -37,6 +37,10 @@
   function gaToday() { var p = profile(); return p.edd ? PT.gaOn(PT.today(), p.edd) : null; }
   function isOwner() { return S.demo || S.cfg.role === 'owner'; }
   function canSync() { return !S.demo && S.cfg.role === 'owner' && !!(S.cfg.token && S.cfg.owner && S.cfg.repo); }
+  /* GitHub：网页所在的公开仓库。加密后的记录放在这里，家人不用令牌就能读取 */
+  function gh() { return S.cfg.gh && typeof S.cfg.gh === 'object' ? S.cfg.gh : {}; }
+  function canSyncGH() { return !S.demo && S.cfg.role === 'owner' && !!(gh().token && gh().owner && gh().repo); }
+  function canAnySync() { return canSync() || canSyncGH(); }
   function loadCfg() { try { S.cfg = JSON.parse(localStorage.getItem(LS.cfg) || '{}') || {}; } catch (e) { S.cfg = {}; } }
   function saveCfg() { localStorage.setItem(LS.cfg, JSON.stringify(S.cfg)); }
 
@@ -50,7 +54,7 @@
   function syncText() {
     if (S.demo) return '示例数据';
     if (!isOwner()) return '只读查看';
-    if (!canSync()) return '仅保存在本机';
+    if (!canAnySync()) return '仅保存在本机';
     return { local: '有改动未同步', syncing: '同步中…', synced: '已同步', error: '同步失败' + (S.syncMsg ? '：' + S.syncMsg : '') }[S.sync] || '';
   }
 
@@ -271,13 +275,19 @@
       '<datalist id="hospitals"><option value="北京海淀妇幼"></datalist>' +
       (isOwner() ? '<div class="actions"><button type="submit">保存档案</button></div>' : '') +
       '</form><p class="hint">增重范围参考《妊娠期妇女体重增长推荐值标准》，具体以医生建议为准。</p></section>' +
-      (isOwner() ? '<section class="card"><h2>同步到 GitCode 仓库</h2><form data-form="sync">' +
+      (isOwner() ? '<section class="card"><h2>同步到 GitHub（家人查看用）</h2><form data-form="syncgh">' +
+      '<div class="row"><div class="field"><label>用户名</label><input name="owner" autocomplete="off" autocapitalize="off" placeholder="YangYangDeYi-Cat" value="' + v(gh().owner) + '"></div>' +
+      '<div class="field"><label>仓库名</label><input name="repo" autocomplete="off" autocapitalize="off" placeholder="pregnancy-tracker" value="' + v(gh().repo) + '"></div></div>' +
+      '<div class="field"><label>访问令牌</label><input name="token" type="password" autocomplete="off" value="' + v(gh().token) + '"></div>' +
+      '<div class="actions"><button type="submit">保存并同步</button></div></form>' +
+      '<p class="hint">同步后，加密过的记录会放到网页所在的公开仓库里，家人打开网址、输入密码就能查看。仓库里只有密文，没有密码就解不开，所以密码要足够长、不容易被猜到。令牌只保存在这台设备的浏览器里。</p></section>' +
+      '<section class="card"><h2>备份到 GitCode 仓库（可选）</h2><form data-form="sync">' +
       '<div class="row"><div class="field"><label>用户名</label><input name="owner" autocomplete="off" autocapitalize="off" value="' + v(c.owner) + '"></div>' +
       '<div class="field"><label>仓库名</label><input name="repo" autocomplete="off" autocapitalize="off" value="' + v(c.repo) + '"></div></div>' +
       '<div class="field"><label>分支</label><input name="branch" autocomplete="off" autocapitalize="off" placeholder="master" value="' + v(c.branch) + '"></div>' +
       '<div class="field"><label>访问令牌</label><input name="token" type="password" autocomplete="off" value="' + v(c.token) + '"></div>' +
       '<div class="actions"><button type="submit">保存并同步</button><button type="button" class="plain" data-act="pull">拉取最新</button></div></form>' +
-      '<p class="hint">令牌只保存在这台设备的浏览器里，不要发给别人。家人只需要网址和密码就能查看。</p></section>' +
+      '<p class="hint">填写后，每次同步时会另外备份一份到这个私密仓库。令牌只保存在这台设备的浏览器里，不要发给别人。</p></section>' +
       '<section class="card"><h2>数据</h2><div class="actions"><button class="plain" data-act="export">导出备份</button><button class="plain" data-act="import">导入文件</button></div>' +
       '<div class="actions"><button class="plain" data-act="passwd">修改密码</button></div>' +
       '<p class="hint">导出的备份不加密，请只保存在自己的设备里。</p></section>' : '') +
@@ -418,30 +428,68 @@
     } catch (e) { return null; }
   }
 
-  /** 把当前数据加密后保存到本机；配置了仓库时再同步上去 */
+  /* ---------- GitHub 接口 ---------- */
+
+  function ghError(r) {
+    if (r.status === 401) return new Error('GitHub 令牌无效或已过期');
+    if (r.status === 403) return new Error('GitHub 拒绝了写入（令牌需要勾选 public_repo，或已超出调用次数限制）');
+    if (r.status === 404) return new Error('找不到 GitHub 仓库，请检查用户名和仓库名');
+    return new Error('GitHub HTTP ' + r.status);
+  }
+  function ghCall(method, path, body) {
+    var g = gh();
+    var url = 'https://api.github.com/repos/' + encodeURIComponent(g.owner) + '/' + encodeURIComponent(g.repo) + '/contents/' + path.split('/').map(encodeURIComponent).join('/');
+    return fetch(url, { method: method, headers: { 'Authorization': 'Bearer ' + g.token, 'Accept': 'application/vnd.github+json', 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  }
+  /** 读取 GitHub 仓库里的文件；不存在返回 null */
+  async function ghGetFile(path) {
+    var r = await ghCall('GET', path);
+    if (r.status === 404) return null;
+    if (!r.ok) throw ghError(r);
+    var j = await r.json();
+    return { sha: j.sha, text: PT.b64decodeText((j.content || '').replace(/\s/g, '')) };
+  }
+  /** 在 GitHub 仓库里新建或更新一个文本文件 */
+  async function ghPutFile(path, text, message) {
+    var cur = await ghGetFile(path);
+    var body = { message: message, content: PT.b64encodeText(text) };
+    if (cur) body.sha = cur.sha;
+    var r = await ghCall('PUT', path, body);
+    if (!r.ok) throw ghError(r);
+  }
+
+  /** 把当前数据加密后保存到本机；配置了仓库时再同步上去（GitHub 供家人查看，GitCode 作为备份） */
   async function persist() {
     S.data = PT.normalize(S.data);
     S.data.updatedAt = new Date().toISOString();
     var env = await PT.encryptWithKey(S.key, JSON.stringify(S.data), S.salt);
     localStorage.setItem(LS.vault, env);
     setSync('local');
-    if (!canSync()) return true;
+    var targets = [];
+    if (canSyncGH()) targets.push({ name: 'GitHub', put: ghPutFile, photos: S.ghPhotos });
+    if (canSync()) targets.push({ name: 'GitCode', put: apiPutFile, photos: S.newPhotos });
+    if (!targets.length) return true;
     setSync('syncing');
-    try {
-      await apiPutFile(DATA_PATH, env, '更新产检记录');
-      var ids = Object.keys(S.newPhotos);
-      for (var i = 0; i < ids.length; i++) {
-        var id = ids[i];
-        await apiPutFile(PHOTO_DIR + id + '.enc', S.newPhotos[id], '添加报告照片');
-        delete S.newPhotos[id];
-      }
-      setSync('synced');
-      return true;
-    } catch (e) {
-      setSync('error', e.message);
-      toast('已保存在本机，但同步到仓库失败：' + e.message);
+    var errs = [];
+    for (var t = 0; t < targets.length; t++) {
+      var tg = targets[t];
+      try {
+        await tg.put(DATA_PATH, env, '更新产检记录');
+        var ids = Object.keys(tg.photos);
+        for (var i = 0; i < ids.length; i++) {
+          var id = ids[i];
+          await tg.put(PHOTO_DIR + id + '.enc', tg.photos[id], '添加报告照片');
+          delete tg.photos[id];
+        }
+      } catch (e) { errs.push(tg.name + '：' + e.message); }
+    }
+    if (errs.length) {
+      setSync('error', errs.join('；'));
+      toast('已保存在本机，但同步失败：' + errs.join('；'));
       return false;
     }
+    setSync('synced');
+    return true;
   }
 
   /** 读取仓库里的最新记录；比本机新就替换本机 */
@@ -450,12 +498,13 @@
     var env = null;
     try {
       if (canSync()) { var f = await apiGetFile(DATA_PATH); env = f && f.text; }
+      else if (canSyncGH()) { var g = await ghGetFile(DATA_PATH); env = g && g.text; }
       else env = await fetchStatic(DATA_PATH);
     } catch (e) { if (!quiet) toast('读取仓库失败：' + e.message); return; }
-    if (!env) { if (!quiet && canSync()) toast('仓库里还没有记录'); return; }
+    if (!env) { if (!quiet && canAnySync()) toast('仓库里还没有记录'); return; }
     var e;
     try { e = JSON.parse(env); } catch (err) { return; }
-    if (env === localStorage.getItem(LS.vault)) { if (canSync()) setSync('synced'); return; }
+    if (env === localStorage.getItem(LS.vault)) { if (canAnySync()) setSync('synced'); return; }
     var plain = null;
     try { plain = await PT.decryptWithKey(S.key, e); }
     catch (err) {
@@ -473,7 +522,7 @@
       localStorage.setItem(LS.vault, env);
       toast('已更新为仓库里的最新记录');
       render();
-    } else if (canSync()) {
+    } else if (canAnySync()) {
       setSync('synced');
     }
   }
@@ -498,7 +547,7 @@
 
   async function getPhoto(id) {
     if (S.photos[id]) return S.photos[id];
-    var f = canSync() ? await apiGetFile(PHOTO_DIR + id + '.enc') : { text: await fetchStatic(PHOTO_DIR + id + '.enc') };
+    var f = canSync() ? await apiGetFile(PHOTO_DIR + id + '.enc') : canSyncGH() ? await ghGetFile(PHOTO_DIR + id + '.enc') : { text: await fetchStatic(PHOTO_DIR + id + '.enc') };
     var env = f && f.text;
     if (!env) throw new Error('找不到照片');
     S.photos[id] = await PT.decryptWithKey(S.key, env);
@@ -590,6 +639,7 @@
       var id = el.getAttribute('data-id');
       S.edit.photos = S.edit.photos.filter(function (p) { return p.id !== id; });
       delete S.newPhotos[id];
+      delete S.ghPhotos[id];
       $('#photos').innerHTML = photosHtml();
     }
     else if (act === 'visit-del') {
@@ -657,6 +707,8 @@
         saveProfile(form);
       } else if (name === 'sync') {
         await saveSync(form);
+      } else if (name === 'syncgh') {
+        await saveSyncGH(form);
       }
     } catch (err) {
       toast('保存失败：' + err.message);
@@ -697,11 +749,9 @@
   }
 
   async function saveSync(form) {
-    S.cfg = {
-      role: 'owner',
-      owner: form.owner.value.trim(), repo: form.repo.value.trim(),
-      branch: form.branch.value.trim() || 'master', token: form.token.value.trim()
-    };
+    S.cfg.role = 'owner';
+    S.cfg.owner = form.owner.value.trim(); S.cfg.repo = form.repo.value.trim();
+    S.cfg.branch = form.branch.value.trim() || 'master'; S.cfg.token = form.token.value.trim();
     saveCfg();
     if (!canSync()) { toast('请填写用户名、仓库名和访问令牌'); render(); return; }
     setSync('syncing');
@@ -712,6 +762,26 @@
     } catch (err) {
       setSync('error', err.message);
       toast('连接仓库失败：' + err.message);
+    }
+    render();
+  }
+
+  async function saveSyncGH(form) {
+    S.cfg.role = 'owner';
+    S.cfg.gh = { owner: form.owner.value.trim(), repo: form.repo.value.trim(), token: form.token.value.trim() };
+    saveCfg();
+    if (!canSyncGH()) { toast('请填写 GitHub 用户名、仓库名和访问令牌'); render(); return; }
+    setSync('syncing');
+    try {
+      await refreshRemote(true);
+      await persist();
+      if (S.sync === 'synced') {
+        toast('已同步到 GitHub，家人稍后就能看到');
+        if (S.pass.length < 10) setTimeout(function () { toast('提醒：当前密码只有 ' + S.pass.length + ' 位。加密后的记录任何人都能下载，建议尽快改成长密码'); }, 3200);
+      }
+    } catch (err) {
+      setSync('error', err.message);
+      toast('连接 GitHub 失败：' + err.message);
     }
     render();
   }
@@ -769,6 +839,7 @@
         var data = await compressImage(files[i]), id = PT.uid();
         S.photos[id] = data;
         S.newPhotos[id] = await PT.encryptWithKey(S.key, data, S.salt);
+        S.ghPhotos[id] = S.newPhotos[id];
         S.edit.photos.push({ id: id, name: files[i].name || '照片' });
       } catch (err) { toast(err.message); }
     }
