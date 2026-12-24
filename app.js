@@ -267,8 +267,8 @@
           g.items.map(function (it) { return itemRow(it, e.items.indexOf(it)); }).join('') + '</details>';
       }).join('') + '</div>' +
       (isOwner() ? '<button type="button" class="plain" data-act="item-add" style="width:100%">+ 添加一项</button>' : '') + '</section>' +
-      '<section class="card"><h2>结果分析</h2><div class="field"><label>医生说明</label><textarea data-f="noteDoctor" placeholder="医生怎么说的">' + esc(e.noteDoctor) + '</textarea></div>' +
-      '<div class="field"><label>我的理解和疑问</label><textarea data-f="noteSelf" placeholder="自己记的要点，复诊时想问的问题">' + esc(e.noteSelf) + '</textarea></div></section>' +
+      '<section class="card"><h2>结果分析</h2><div class="field"><label>医生说明</label><div class="notes">' + (e.noteDoctor ? esc(e.noteDoctor) : '<span class="muted">没有记录医生说明</span>') + '</div></div>' +
+      '<div class="field"><label>我的理解和疑问</label><div class="notes">' + (e.noteSelf ? esc(e.noteSelf) : '<span class="muted">没有记录</span>') + '</div></div></section>' +
       '<section class="card"><h2>下次产检</h2><div class="field"><label>日期</label><input type="date" data-f="nextDate" value="' + esc(e.nextDate) + '"></div>' +
       '<div class="field"><label>要做的项目</label><input data-f="nextItems" value="' + esc(e.nextItems) + '" placeholder="例如：糖耐量试验（空腹）"></div></section>' +
       '<section class="card" data-edit><h2>报告照片</h2><div class="photos" id="photos">' + photosHtml() + '</div>' +
